@@ -25,11 +25,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.pocketmouse.bluetooth.BluetoothPermissionGate
 import com.pocketmouse.bluetooth.BondedDevice
 import com.pocketmouse.bluetooth.HidConnectionState
 import com.pocketmouse.bluetooth.HidDeviceManager
@@ -54,8 +52,7 @@ fun M0Screen(
     val proxyReady by manager.proxyReady.collectAsState()
     val bluetoothEnabled by manager.bluetoothEnabled.collectAsState()
     val logs by manager.logs.collectAsState()
-    val context = LocalContext.current
-    val permissionsGranted = BluetoothPermissionGate.hasAllPermissions(context)
+    val permissionsGranted by manager.permissionsGranted.collectAsState()
     var bondedDevices by remember { mutableStateOf(emptyList<BondedDevice>()) }
 
     LaunchedEffect(state.registration, state.connection, state.bonded, proxyReady, permissionsGranted) {
@@ -143,7 +140,8 @@ fun M0Screen(
                 }
             }
             Text(
-                "顺序：授予权限 → 获取 Profile → 注册 HID → 允许发现 → 在 Windows 蓝牙设置中添加本机 → 等待 HID 连接。",
+                "顺序：授予权限 → 允许发现(120s) → 获取 Profile → 注册 HID → 在 Windows 蓝牙设置中添加本机 → 等待 HID 连接。" +
+                    "系统可发现性确认页会让 App 短暂退到后台，返回前台后将自动重新注册 HID。",
                 style = MaterialTheme.typography.bodySmall
             )
         }

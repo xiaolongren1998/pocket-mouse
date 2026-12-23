@@ -19,14 +19,26 @@ import com.pocketmouse.ui.M0Screen
 
 class MainActivity : ComponentActivity() {
 
+    private var hidManager: HidDeviceManager? = null
+
+    override fun onResume() {
+        super.onResume()
+        hidManager?.onForeground()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    val manager = remember { HidDeviceManager(applicationContext) }
+                    val manager = remember {
+                        HidDeviceManager(applicationContext).also { hidManager = it }
+                    }
                     DisposableEffect(manager) {
-                        onDispose { manager.close() }
+                        onDispose {
+                            manager.close()
+                            hidManager = null
+                        }
                     }
                     val permissionLauncher = rememberLauncherForActivityResult(
                         ActivityResultContracts.RequestMultiplePermissions()

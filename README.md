@@ -28,6 +28,7 @@ Pocket Mouse 是一款免费、无广告的 Android 原生工具，通过 Androi
 | `docs/07_DEVELOPMENT_TASKS.md` | 里程碑、任务拆分、AI 开发顺序 |
 | `docs/08_TEST_PLAN.md` | 测试矩阵、用例、发布门槛 |
 | `docs/09_RELEASE_AND_PRIVACY.md` | 发布、隐私、安全与开源建议 |
+| `docs/10_M0_DEVICE_VERIFICATION_REPORT.md` | M0 实机验证过程、日志证据、问题修复与换机交接清单 |
 
 ## 重要技术事实与限制
 1. `BluetoothHidDevice` 自 API 28 提供，但设备是否实际暴露 HID Device Profile 取决于系统/厂商实现，必须运行时验证。

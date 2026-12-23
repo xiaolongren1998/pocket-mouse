@@ -55,6 +55,9 @@ class HidDeviceManager(context: Context) {
     private val _bluetoothEnabled = MutableStateFlow(isBluetoothEnabled())
     val bluetoothEnabled: StateFlow<Boolean> = _bluetoothEnabled.asStateFlow()
 
+    private val _permissionsGranted = MutableStateFlow(BluetoothPermissionGate.hasAllPermissions(appContext))
+    val permissionsGranted: StateFlow<Boolean> = _permissionsGranted.asStateFlow()
+
     private val _logs = MutableStateFlow<List<String>>(emptyList())
     val logs: StateFlow<List<String>> = _logs.asStateFlow()
 
@@ -66,6 +69,7 @@ class HidDeviceManager(context: Context) {
 
     private var profileRequested = false
     private var unregisterRequested = false
+    private var registerWhenProxyReady = false
 
     private val sender = MouseReportSender(object : ReportTransport {
         override val isReady: Boolean
@@ -200,6 +204,11 @@ class HidDeviceManager(context: Context) {
                 hidDevice = proxy
                 _proxyReady.value = true
                 log("onServiceConnected: 已获得 BluetoothHidDevice Profile Proxy")
+                if (registerWhenProxyReady) {
+                    registerWhenProxyReady = false
+                    log("返回前台恢复：Profile 就绪后自动注册 HID")
+                    register()
+                }
             } else {
                 _proxyReady.value = false
                 reportError(ErrorCodes.HID_PROXY_UNAVAILABLE, "onServiceConnected 未返回 BluetoothHidDevice")
@@ -210,6 +219,7 @@ class HidDeviceManager(context: Context) {
             if (closed.get()) return
             if (profile != BluetoothProfile.HID_DEVICE) return
             profileRequested = false
+            registerWhenProxyReady = false
             hidDevice = null
             connectedDevice = null
             _proxyReady.value = false
@@ -438,12 +448,41 @@ class HidDeviceManager(context: Context) {
 
     fun releaseAll() = enqueueSend("releaseAll") { it.releaseAll() }
 
+    fun refreshPermissions() {
+        _permissionsGranted.value = BluetoothPermissionGate.hasAllPermissions(appContext)
+    }
+
+    /**
+     * App 返回前台时调用：刷新权限状态，并恢复可能因系统可发现性确认页而注销的 HID 注册。
+     * 用户主动注销（UNREGISTERING）或注册中/已注册时不干预。
+     */
+    fun onForeground() {
+        refreshPermissions()
+        if (closed.get()) return
+        val registration = _state.value.registration
+        if (registration != HidRegistrationState.NOT_REQUESTED &&
+            registration != HidRegistrationState.FAILED
+        ) {
+            return
+        }
+        if (!requirePermissions() || !isBluetoothEnabled()) return
+        if (hidDevice != null) {
+            log("返回前台恢复：自动重新注册 HID")
+            register()
+        } else {
+            registerWhenProxyReady = true
+            acquireProfile()
+        }
+    }
+
     fun onPermissionsResult(granted: Map<String, Boolean>) {
         if (granted.isEmpty()) {
             log("当前系统版本无需运行时蓝牙权限")
+            refreshPermissions()
             return
         }
         val denied = granted.filterValues { !it }.keys
+        refreshPermissions()
         if (denied.isEmpty()) {
             log("蓝牙权限已授予: ${granted.keys.joinToString()}")
             _state.update {
