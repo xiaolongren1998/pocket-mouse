@@ -67,6 +67,20 @@ class PocketMouseInputControllerTest {
     }
 
     @Test
+    fun doubleTap_whenTapToClickDisabled_sendsNothing() {
+        val sink = FakeSink()
+        val controller = controller(
+            sink,
+            MouseSettings(accelerationMode = AccelerationMode.OFF, tapToClickEnabled = false)
+        )
+        controller.handle(TouchEvent.Down(1, 100f, 100f, 1000L))
+        controller.handle(TouchEvent.Up(1, 100f, 100f, 1050L))
+        controller.handle(TouchEvent.Down(1, 102f, 100f, 1200L))
+        controller.handle(TouchEvent.Up(1, 102f, 100f, 1250L))
+        assertEquals(emptyList<MouseCommand>(), sink.drain())
+    }
+
+    @Test
     fun rightClick_sendsRightDownAndUp() {
         val sink = FakeSink()
         val controller = controller(sink)

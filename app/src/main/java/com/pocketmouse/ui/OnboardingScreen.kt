@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import com.pocketmouse.bluetooth.ErrorMessages
 import com.pocketmouse.bluetooth.HidDeviceManager
 import com.pocketmouse.bluetooth.HidRegistrationState
+import com.pocketmouse.compatibility.CompatibilityResult
+import com.pocketmouse.compatibility.CompatibilityStatus
 
 /**
  * 首次连接一次性引导（docs/06 §4）。
@@ -34,6 +36,7 @@ fun OnboardingScreen(
     manager: HidDeviceManager,
     permissionsGranted: Boolean,
     bluetoothEnabled: Boolean,
+    compatibility: CompatibilityResult?,
     onRequestPermissions: () -> Unit,
     onRequestDiscoverable: () -> Unit,
     onFinish: () -> Unit
@@ -95,6 +98,16 @@ fun OnboardingScreen(
                 "由 App 自动完成；若设备不支持 Android 蓝牙 HID Device 能力，将在此提示。",
                 style = MaterialTheme.typography.bodySmall
             )
+            if (compatibility != null && compatibility.status != CompatibilityStatus.SUPPORTED) {
+                Text(
+                    text = compatibility.userMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+                compatibility.reasonCode?.let {
+                    Text("错误码: $it", style = MaterialTheme.typography.bodySmall)
+                }
+            }
         }
 
         SectionCard("Step 3 · 允许系统发现本机") {

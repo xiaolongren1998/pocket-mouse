@@ -20,11 +20,13 @@ import com.pocketmouse.data.AppStateRepository
 import com.pocketmouse.data.DataStoreAppStateRepository
 import com.pocketmouse.data.DataStoreDeviceRepository
 import com.pocketmouse.data.DataStoreSettingsRepository
+import com.pocketmouse.input.PocketMouseInputController
 import com.pocketmouse.ui.PocketMouseApp
 
 class MainActivity : ComponentActivity() {
 
     private var hidManager: HidDeviceManager? = null
+    private var inputController: PocketMouseInputController? = null
 
     override fun onResume() {
         super.onResume()
@@ -33,7 +35,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        hidManager?.releaseAll()
+        // 退到后台时强制退出拖拽并释放按键，避免残留状态
+        val controller = inputController
+        if (controller != null) {
+            controller.forceRelease()
+        } else {
+            hidManager?.releaseAll()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,6 +57,7 @@ class MainActivity : ComponentActivity() {
                     val appStateRepository = remember { DataStoreAppStateRepository(applicationContext) }
                     DisposableEffect(manager) {
                         onDispose {
+                            inputController = null
                             manager.close()
                             hidManager = null
                         }
@@ -97,7 +106,8 @@ class MainActivity : ComponentActivity() {
                             } catch (e: Exception) {
                                 android.util.Log.w("PocketMouse", "无法打开系统蓝牙设置", e)
                             }
-                        }
+                        },
+                        onControllerAvailable = { inputController = it }
                     )
                 }
             }

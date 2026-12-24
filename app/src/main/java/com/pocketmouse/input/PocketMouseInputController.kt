@@ -154,8 +154,11 @@ class PocketMouseInputController(
                     if (settings.tapToClickEnabled) commands += clickCommands(MouseButton.LEFT)
                 }
 
-                // 第一次 Tap 已发出第一下点击，DoubleTap 只补发第二下，构成一次双击
-                Gesture.DoubleTap -> commands += clickCommands(MouseButton.LEFT)
+                // 第一次 Tap 已发出第一下点击，DoubleTap 只补发第二下，构成一次双击；
+                // 关闭触控区单击时双击同样不触发点击
+                Gesture.DoubleTap -> if (settings.tapToClickEnabled) {
+                    commands += clickCommands(MouseButton.LEFT)
+                }
 
                 Gesture.LongPressDragCandidate -> commands += dragController.onLongPressCandidate()
                 Gesture.DragStart -> commands += dragController.onDragStart()

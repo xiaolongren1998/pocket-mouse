@@ -364,18 +364,15 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
         val accepted = try {
             proxy.registerApp(sdp, null, null, mainExecutor, hidCallback)
         } catch (e: SecurityException) {
+            refreshPermissions()
             log("registerApp SecurityException: ${e.message}")
-            false
+            _state.update { it.copy(registration = HidRegistrationState.NOT_REQUESTED) }
+            reportError(ErrorCodes.PERMISSION_DENIED, "缺少“附近设备”权限（BLUETOOTH_CONNECT / BLUETOOTH_ADVERTISE）")
+            return
         }
+        // M0 实机结论：registerApp() 返回 false 仍可能回调 registered=true，
+        // 因此返回值只作日志，不判定失败；始终等待 onAppStatusChanged。
         log("registerApp 请求被接受: $accepted（不等于注册成功，等待 onAppStatusChanged）")
-        if (!accepted) {
-            _state.update {
-                it.copy(
-                    registration = HidRegistrationState.FAILED,
-                    lastErrorCode = ErrorCodes.HID_REGISTER_FAILED
-                )
-            }
-        }
     }
 
     fun unregister() {

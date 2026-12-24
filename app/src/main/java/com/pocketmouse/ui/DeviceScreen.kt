@@ -178,7 +178,7 @@ fun DeviceScreen(
     }
 }
 
-private fun statusHint(
+internal fun statusHint(
     state: HidRuntimeState,
     permissionsGranted: Boolean,
     bluetoothEnabled: Boolean,
@@ -186,9 +186,13 @@ private fun statusHint(
 ): String = when {
     !permissionsGranted -> "需要“附近设备”权限才能连接蓝牙电脑"
     !bluetoothEnabled -> "请先打开手机蓝牙"
-    state.registration == HidRegistrationState.REGISTERING -> "正在准备蓝牙鼠标…"
+    state.registration == HidRegistrationState.FAILED ->
+        "HID 注册失败，可重试；若设备不提供 HID Device 能力请查看兼容性检测结果"
+    state.registration == HidRegistrationState.REGISTERING ||
+        state.registration == HidRegistrationState.UNREGISTERING -> "正在准备蓝牙鼠标…"
     state.connection == HidConnectionState.CONNECTED -> "已连接到 ${deviceName ?: "电脑"}"
-    state.registration != HidRegistrationState.REGISTERED -> "正在准备蓝牙鼠标…"
+    state.registration == HidRegistrationState.NOT_REQUESTED ->
+        "尚未注册 HID，点击「连接新电脑」开始"
     state.bonded == com.pocketmouse.bluetooth.PairingState.BONDED ->
         "已完成配对，正在等待电脑建立鼠标连接"
     else -> "请确认系统可发现性已开启，并在 Windows 蓝牙设置中添加本机"

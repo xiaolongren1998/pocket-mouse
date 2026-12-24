@@ -30,6 +30,7 @@ import com.pocketmouse.bluetooth.HidDeviceManager
 import com.pocketmouse.bluetooth.HidRegistrationState
 import com.pocketmouse.compatibility.AndroidBluetoothPlatform
 import com.pocketmouse.compatibility.CompatibilityChecker
+import com.pocketmouse.compatibility.CompatibilityResult
 import com.pocketmouse.data.AppStateRepository
 import com.pocketmouse.data.DeviceRepository
 import com.pocketmouse.data.LastDevice
@@ -59,7 +60,8 @@ fun PocketMouseApp(
     appStateRepository: AppStateRepository,
     onRequestPermissions: () -> Unit,
     onRequestDiscoverable: () -> Unit,
-    onOpenBluetoothSettings: () -> Unit
+    onOpenBluetoothSettings: () -> Unit,
+    onControllerAvailable: (PocketMouseInputController?) -> Unit = {}
 ) {
     val state by manager.state.collectAsState()
     val proxyReady by manager.proxyReady.collectAsState()
@@ -84,13 +86,22 @@ fun PocketMouseApp(
     var showM0Verification by remember { mutableStateOf(false) }
     var pendingConnectAddress by remember { mutableStateOf<String?>(null) }
     var bondedDevices by remember { mutableStateOf(emptyList<BondedDevice>()) }
+    var onboardingCompatibility by remember { mutableStateOf<CompatibilityResult?>(null) }
+
+    LaunchedEffect(onboardingCompleted, permissionsGranted, bluetoothEnabled) {
+        if (!onboardingCompleted) onboardingCompatibility = checker.check()
+    }
 
     val isConnected = state.connection == HidConnectionState.CONNECTED
 
     LaunchedEffect(settings) { controller.setSettings(settings) }
     LaunchedEffect(isConnected) { controller.setConnected(isConnected) }
     DisposableEffect(controller) {
-        onDispose { controller.forceRelease() }
+        onControllerAvailable(controller)
+        onDispose {
+            controller.forceRelease()
+            onControllerAvailable(null)
+        }
     }
 
     LaunchedEffect(state.registration, state.connection, state.connectedDeviceAddress, permissionsGranted) {
@@ -150,6 +161,7 @@ fun PocketMouseApp(
             manager = manager,
             permissionsGranted = permissionsGranted,
             bluetoothEnabled = bluetoothEnabled,
+            compatibility = onboardingCompatibility,
             onRequestPermissions = onRequestPermissions,
             onRequestDiscoverable = ::requestNewConnection,
             onFinish = {
