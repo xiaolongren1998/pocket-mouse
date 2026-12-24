@@ -1,0 +1,195 @@
+package com.pocketmouse.input
+
+import com.pocketmouse.data.AccelerationMode
+import com.pocketmouse.data.MouseSettings
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PocketMouseInputControllerTest {
+
+    private class FakeSink : MouseCommandSink {
+        val received = mutableListOf<MouseCommand>()
+        override fun accept(command: MouseCommand) {
+            received += command
+        }
+
+        fun drain(): List<MouseCommand> {
+            val snapshot = received.toList()
+            received.clear()
+            return snapshot
+        }
+    }
+
+    private fun controller(
+        sink: FakeSink,
+        settings: MouseSettings = MouseSettings(accelerationMode = AccelerationMode.OFF)
+    ): PocketMouseInputController = PocketMouseInputController(sink, settings)
+
+    @Test
+    fun tap_sendsLeftClickAndRespectsTapToClickSetting() {
+        val sink = FakeSink()
+        val controller = controller(sink)
+        controller.handle(TouchEvent.Down(1, 100f, 100f, 1000L))
+        controller.handle(TouchEvent.Up(1, 100f, 100f, 1050L))
+        assertEquals(
+            listOf(MouseCommand.ButtonDown(MouseButton.LEFT), MouseCommand.ButtonUp(MouseButton.LEFT)),
+            sink.drain()
+        )
+
+        controller.setSettings(
+            MouseSettings(accelerationMode = AccelerationMode.OFF, tapToClickEnabled = false)
+        )
+        controller.handle(TouchEvent.Down(1, 100f, 100f, 2000L))
+        controller.handle(TouchEvent.Up(1, 100f, 100f, 2050L))
+        assertEquals(emptyList<MouseCommand>(), sink.drain())
+    }
+
+    @Test
+    fun doubleTap_sendsTwoLeftClicks() {
+        val sink = FakeSink()
+        val controller = controller(sink)
+        controller.handle(TouchEvent.Down(1, 100f, 100f, 1000L))
+        controller.handle(TouchEvent.Up(1, 100f, 100f, 1050L))
+        controller.handle(TouchEvent.Down(1, 102f, 100f, 1200L))
+        controller.handle(TouchEvent.Up(1, 102f, 100f, 1250L))
+        assertEquals(
+            listOf(
+                MouseCommand.ButtonDown(MouseButton.LEFT),
+                MouseCommand.ButtonUp(MouseButton.LEFT),
+                MouseCommand.ButtonDown(MouseButton.LEFT),
+                MouseCommand.ButtonUp(MouseButton.LEFT)
+            ),
+            sink.drain()
+        )
+    }
+
+    @Test
+    fun rightClick_sendsRightDownAndUp() {
+        val sink = FakeSink()
+        val controller = controller(sink)
+        controller.onRightClick()
+        assertEquals(
+            listOf(MouseCommand.ButtonDown(MouseButton.RIGHT), MouseCommand.ButtonUp(MouseButton.RIGHT)),
+            sink.drain()
+        )
+    }
+
+    @Test
+    fun singleFingerMove_mapsPixelsToRelativeMove() {
+        val sink = FakeSink()
+        val controller = controller(sink)
+        controller.handle(TouchEvent.Down(1, 100f, 100f, 1000L))
+        controller.handle(TouchEvent.Move(1, 150f, 100f, 1020L))
+        assertEquals(listOf(MouseCommand.Move(30, 0)), sink.drain())
+        controller.handle(TouchEvent.Up(1, 150f, 100f, 1040L))
+        assertEquals(emptyList<MouseCommand>(), sink.drain())
+    }
+
+    @Test
+    fun twoFingerScroll_sendsWheelAndSuppressesCursorMove() {
+        val sink = FakeSink()
+        val controller = controller(sink)
+        controller.handle(TouchEvent.Down(1, 100f, 200f, 1000L))
+        controller.handle(TouchEvent.Down(2, 200f, 200f, 1010L))
+        controller.handle(TouchEvent.Move(1, 100f, 170f, 1020L))
+        controller.handle(TouchEvent.Move(2, 200f, 140f, 1030L))
+        assertEquals(
+            listOf(MouseCommand.Scroll(-1), MouseCommand.Scroll(-1)),
+            sink.drain()
+        )
+    }
+
+    @Test
+    fun longPressDrag_sendsLeftDownThenMoveThenUp() {
+        val sink = FakeSink()
+        val controller = controller(sink)
+        controller.handle(TouchEvent.Down(1, 100f, 100f, 1000L))
+        assertEquals(emptyList<MouseCommand>(), controller.onTimeTick(1350L))
+        controller.handle(TouchEvent.Move(1, 150f, 100f, 1360L))
+        assertEquals(
+            listOf(MouseCommand.ButtonDown(MouseButton.LEFT), MouseCommand.Move(30, 0)),
+            sink.drain()
+        )
+        controller.handle(TouchEvent.Up(1, 150f, 100f, 1400L))
+        assertEquals(listOf(MouseCommand.ButtonUp(MouseButton.LEFT)), sink.drain())
+    }
+
+    @Test
+    fun lockedDrag_holdsButtonMovesAndSuppressesTap() {
+        val sink = FakeSink()
+        val controller = controller(sink)
+        controller.onLockedDragToggle()
+        assertEquals(listOf(MouseCommand.ButtonDown(MouseButton.LEFT)), sink.drain())
+        assertTrue(controller.isLocked)
+
+        controller.handle(TouchEvent.Down(1, 100f, 100f, 1000L))
+        controller.handle(TouchEvent.Move(1, 150f, 100f, 1020L))
+        assertEquals(listOf(MouseCommand.Move(30, 0)), sink.drain())
+        controller.handle(TouchEvent.Up(1, 150f, 100f, 1040L))
+        assertEquals(emptyList<MouseCommand>(), sink.drain())
+
+        controller.onLockedDragToggle()
+        assertEquals(listOf(MouseCommand.ButtonUp(MouseButton.LEFT)), sink.drain())
+        assertFalse(controller.isLocked)
+    }
+
+    @Test
+    fun lockedDragDisabled_toggleDoesNothing() {
+        val sink = FakeSink()
+        val controller = controller(
+            sink,
+            MouseSettings(accelerationMode = AccelerationMode.OFF, lockedDragEnabled = false)
+        )
+        controller.onLockedDragToggle()
+        assertEquals(emptyList<MouseCommand>(), sink.drain())
+        assertFalse(controller.isLocked)
+    }
+
+    @Test
+    fun disconnect_forceReleasesAndIgnoresFurtherInput() {
+        val sink = FakeSink()
+        val controller = controller(sink)
+        controller.onLockedDragToggle()
+        assertEquals(listOf(MouseCommand.ButtonDown(MouseButton.LEFT)), sink.drain())
+
+        controller.setConnected(false)
+        assertEquals(
+            listOf(MouseCommand.ButtonUp(MouseButton.LEFT), MouseCommand.ReleaseAll),
+            sink.drain()
+        )
+        controller.handle(TouchEvent.Down(1, 100f, 100f, 1000L))
+        controller.handle(TouchEvent.Up(1, 100f, 100f, 1050L))
+        controller.onTouchMove(50f, 0f, 16L)
+        controller.onRightClick()
+        controller.onLockedDragToggle()
+        assertEquals(emptyList<MouseCommand>(), sink.drain())
+
+        controller.setConnected(true)
+        controller.onTap()
+        assertEquals(
+            listOf(MouseCommand.ButtonDown(MouseButton.LEFT), MouseCommand.ButtonUp(MouseButton.LEFT)),
+            sink.drain()
+        )
+    }
+
+    @Test
+    fun interfaceMethods_scrollAndDragMoveUseSameEngines() {
+        val sink = FakeSink()
+        val controller = controller(sink)
+        controller.onScroll(-24f)
+        controller.onLongPressDragStart()
+        controller.onDragMove(50f, 0f, 16L)
+        controller.onDragEnd()
+        assertEquals(
+            listOf(
+                MouseCommand.Scroll(-1),
+                MouseCommand.ButtonDown(MouseButton.LEFT),
+                MouseCommand.Move(30, 0),
+                MouseCommand.ButtonUp(MouseButton.LEFT)
+            ),
+            sink.drain()
+        )
+    }
+}

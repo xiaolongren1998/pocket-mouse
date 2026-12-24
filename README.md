@@ -2,7 +2,7 @@
 
 版本：1.0.0  
 日期：2026-12-23  
-状态：开发基线（待阶段 0 实机验证）
+状态：M0 实机验证通过；M1 输入核心代码与单元测试完成（待实机手势用例验证）
 
 ## 项目简介
 Pocket Mouse 是一款免费、无广告的 Android 原生工具，通过 Android `BluetoothHidDevice` 将手机模拟为标准蓝牙鼠标。首发目标接收端为 Windows 10/11，电脑端不安装配套程序、不使用云服务、不需要账号。
@@ -15,6 +15,25 @@ Pocket Mouse 是一款免费、无广告的 Android 原生工具，通过 Androi
 - 拖拽：长按拖拽 + 锁定拖拽两种方式。
 - 商业模式：永久免费、无广告、无订阅、无账号、无遥测 SDK。
 - 首发验收：至少在开发基准机和 Windows 10/11 完成真实设备端到端测试。
+
+## 阶段进度
+| 阶段 | 状态 | 标注 |
+|---|---|---|
+| M0 HID 技术验证 | ✅ 已完成 | 2026-12-23 OPPO PEGM00（Android 13）+ Windows 11 实机通过 HID-001～009；见 `docs/10_M0_DEVICE_VERIFICATION_REPORT.md` |
+| M1 输入协议与触控板 | ✅ 代码完成（待实机手势验证） | 2026-12-24 完成 `input/` 手势/运动/滚动/拖拽状态机与触控板验证区，59 个单元测试通过；待真机跑 IN-001～IN-014 |
+| M2 连接管理与兼容性 | ⏳ 未开始 | — |
+| M3 UI 与本地设置 | ⏳ 未开始 | — |
+| M4 测试与发布 | ⏳ 未开始 | — |
+
+### M1 切片标注
+- ✅ `HidReportBuilder` / `MouseReportSender` / 位移拆包 / 按键状态管理（M0 已完成）
+- ✅ `CursorMotionEngine`：灵敏度、加速度曲线、小数余数累积
+- ✅ `ScrollController`：双指垂直滚动 → Wheel 计数
+- ✅ `GestureDetector`：点击、双击、长按拖拽候选、双指滚动、冲突优先级
+- ✅ `DragController`：长按拖拽、锁定拖拽、强制释放
+- ✅ `PocketMouseInputController`：实现 `docs/03` 接口并输出 `MouseCommand`
+- ✅ 触控板验证区接入 `M0Screen`，支持锁定拖拽视觉提示与触觉反馈
+- ⏳ 真机手势用例 IN-001～IN-014、滚轮方向确认与灵敏度标定
 
 ## 文档索引
 | 文件 | 内容 |

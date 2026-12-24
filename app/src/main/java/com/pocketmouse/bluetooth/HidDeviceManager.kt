@@ -18,6 +18,8 @@ import com.pocketmouse.hid.HidReportBuilder
 import com.pocketmouse.hid.MouseButton
 import com.pocketmouse.hid.MouseReportSender
 import com.pocketmouse.hid.ReportTransport
+import com.pocketmouse.input.MouseCommand
+import com.pocketmouse.input.MouseCommandSink
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,7 +39,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * 注意：BluetoothHidDevice 要求 App 处于前台；进入后台可能被系统注销，由回调驱动状态更新。
  */
-class HidDeviceManager(context: Context) {
+class HidDeviceManager(context: Context) : MouseCommandSink {
 
     private val appContext = context.applicationContext
     private val adapter: BluetoothAdapter? =
@@ -447,6 +449,21 @@ class HidDeviceManager(context: Context) {
     fun buttonUp(button: MouseButton) = enqueueSend("up($button)") { it.buttonUp(button) }
 
     fun releaseAll() = enqueueSend("releaseAll") { it.releaseAll() }
+
+    override fun accept(command: MouseCommand) {
+        when (command) {
+            is MouseCommand.Move -> move(command.dx, command.dy)
+            is MouseCommand.ButtonDown -> buttonDown(command.button)
+            is MouseCommand.ButtonUp -> buttonUp(command.button)
+            is MouseCommand.Scroll -> {
+                if (command.horizontal != 0) {
+                    log("忽略横向滚动：MVP 仅支持双指垂直滚动")
+                }
+                scroll(command.vertical)
+            }
+            MouseCommand.ReleaseAll -> releaseAll()
+        }
+    }
 
     fun refreshPermissions() {
         _permissionsGranted.value = BluetoothPermissionGate.hasAllPermissions(appContext)

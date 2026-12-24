@@ -222,6 +222,8 @@ fun M0Screen(
             }
         }
 
+        TouchpadVerificationCard(manager = manager, isConnected = isConnected)
+
         SectionCard("日志（最新在前）") {
             if (logs.isEmpty()) {
                 Text("暂无日志", style = MaterialTheme.typography.bodySmall)
@@ -238,7 +240,7 @@ fun M0Screen(
 }
 
 @Composable
-private fun SectionCard(
+internal fun SectionCard(
     title: String,
     content: @Composable ColumnScope.() -> Unit
 ) {
