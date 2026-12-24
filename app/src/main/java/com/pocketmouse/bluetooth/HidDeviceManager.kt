@@ -470,11 +470,10 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
     }
 
     /**
-     * App 返回前台时调用：刷新权限状态，并恢复可能因系统可发现性确认页而注销的 HID 注册。
-     * 用户主动注销（UNREGISTERING）或注册中/已注册时不干预。
+     * 确保 HID 应用已注册：Profile Proxy 尚未就绪时先获取，回调到位后自动注册。
+     * 用户主动注销、注册中或已注册时不干预。
      */
-    fun onForeground() {
-        refreshPermissions()
+    fun ensureRegistered() {
         if (closed.get()) return
         val registration = _state.value.registration
         if (registration != HidRegistrationState.NOT_REQUESTED &&
@@ -484,12 +483,19 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
         }
         if (!requirePermissions() || !isBluetoothEnabled()) return
         if (hidDevice != null) {
-            log("返回前台恢复：自动重新注册 HID")
             register()
         } else {
             registerWhenProxyReady = true
             acquireProfile()
         }
+    }
+
+    /**
+     * App 返回前台时调用：刷新权限状态，并恢复可能因系统可发现性确认页而注销的 HID 注册。
+     */
+    fun onForeground() {
+        refreshPermissions()
+        ensureRegistered()
     }
 
     fun onPermissionsResult(granted: Map<String, Boolean>) {

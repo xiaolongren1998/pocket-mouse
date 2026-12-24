@@ -3,6 +3,7 @@ package com.pocketmouse
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -15,7 +16,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.pocketmouse.bluetooth.BluetoothPermissionGate
 import com.pocketmouse.bluetooth.HidDeviceManager
-import com.pocketmouse.ui.M0Screen
+import com.pocketmouse.data.AppStateRepository
+import com.pocketmouse.data.DataStoreAppStateRepository
+import com.pocketmouse.data.DataStoreDeviceRepository
+import com.pocketmouse.data.DataStoreSettingsRepository
+import com.pocketmouse.ui.PocketMouseApp
 
 class MainActivity : ComponentActivity() {
 
@@ -26,6 +31,11 @@ class MainActivity : ComponentActivity() {
         hidManager?.onForeground()
     }
 
+    override fun onPause() {
+        super.onPause()
+        hidManager?.releaseAll()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -34,6 +44,9 @@ class MainActivity : ComponentActivity() {
                     val manager = remember {
                         HidDeviceManager(applicationContext).also { hidManager = it }
                     }
+                    val settingsRepository = remember { DataStoreSettingsRepository(applicationContext) }
+                    val deviceRepository = remember { DataStoreDeviceRepository(applicationContext) }
+                    val appStateRepository = remember { DataStoreAppStateRepository(applicationContext) }
                     DisposableEffect(manager) {
                         onDispose {
                             manager.close()
@@ -50,8 +63,11 @@ class MainActivity : ComponentActivity() {
                     ) { result ->
                         manager.onDiscoverabilityResult(result.resultCode.takeIf { it > 0 })
                     }
-                    M0Screen(
+                    PocketMouseApp(
                         manager = manager,
+                        settingsRepository = settingsRepository,
+                        deviceRepository = deviceRepository,
+                        appStateRepository = appStateRepository,
                         onRequestPermissions = {
                             val missing = BluetoothPermissionGate.missingPermissions(this@MainActivity)
                             if (missing.isEmpty()) {
@@ -73,6 +89,13 @@ class MainActivity : ComponentActivity() {
                                 discoverableLauncher.launch(intent)
                             } catch (e: Exception) {
                                 manager.onDiscoverabilityResult(null)
+                            }
+                        },
+                        onOpenBluetoothSettings = {
+                            try {
+                                startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                            } catch (e: Exception) {
+                                android.util.Log.w("PocketMouse", "无法打开系统蓝牙设置", e)
                             }
                         }
                     )

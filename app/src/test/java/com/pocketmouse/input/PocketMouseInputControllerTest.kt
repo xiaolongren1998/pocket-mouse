@@ -2,6 +2,7 @@ package com.pocketmouse.input
 
 import com.pocketmouse.data.AccelerationMode
 import com.pocketmouse.data.MouseSettings
+import com.pocketmouse.hid.MouseButton
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -172,6 +173,30 @@ class PocketMouseInputControllerTest {
             listOf(MouseCommand.ButtonDown(MouseButton.LEFT), MouseCommand.ButtonUp(MouseButton.LEFT)),
             sink.drain()
         )
+    }
+
+    @Test
+    fun independentButtonPad_emitsDownThenUpAndIgnoresInputWhenDisconnected() {
+        val sink = FakeSink()
+        val controller = controller(sink)
+        controller.onButtonDown(MouseButton.LEFT)
+        controller.onButtonDown(MouseButton.RIGHT)
+        controller.onButtonUp(MouseButton.LEFT)
+        controller.onButtonUp(MouseButton.RIGHT)
+        assertEquals(
+            listOf(
+                MouseCommand.ButtonDown(MouseButton.LEFT),
+                MouseCommand.ButtonDown(MouseButton.RIGHT),
+                MouseCommand.ButtonUp(MouseButton.LEFT),
+                MouseCommand.ButtonUp(MouseButton.RIGHT)
+            ),
+            sink.drain()
+        )
+
+        controller.setConnected(false)
+        controller.onButtonDown(MouseButton.LEFT)
+        controller.onButtonUp(MouseButton.LEFT)
+        assertEquals(listOf(MouseCommand.ReleaseAll), sink.drain())
     }
 
     @Test

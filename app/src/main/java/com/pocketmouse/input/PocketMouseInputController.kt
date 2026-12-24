@@ -89,6 +89,15 @@ class PocketMouseInputController(
         if (connected) dispatch(clickCommands(MouseButton.RIGHT))
     }
 
+    /** 独立左右键按钮的按下/释放，用于按真实按下时长输出按钮状态。 */
+    fun onButtonDown(button: MouseButton) {
+        if (connected) dispatch(listOf(MouseCommand.ButtonDown(button)))
+    }
+
+    fun onButtonUp(button: MouseButton) {
+        if (connected) dispatch(listOf(MouseCommand.ButtonUp(button)))
+    }
+
     override fun onScroll(delta: Float) {
         if (!connected) return
         val wheel = scrollController.toWheel(delta)

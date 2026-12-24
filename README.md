@@ -2,7 +2,7 @@
 
 版本：1.0.0  
 日期：2026-12-23  
-状态：M0 实机验证通过；M1 输入核心代码与单元测试完成（待实机手势用例验证）
+状态：M0 实机验证通过；M1～M3 代码与单元测试完成（待统一实机验证）
 
 ## 项目简介
 Pocket Mouse 是一款免费、无广告的 Android 原生工具，通过 Android `BluetoothHidDevice` 将手机模拟为标准蓝牙鼠标。首发目标接收端为 Windows 10/11，电脑端不安装配套程序、不使用云服务、不需要账号。
@@ -21,9 +21,9 @@ Pocket Mouse 是一款免费、无广告的 Android 原生工具，通过 Androi
 |---|---|---|
 | M0 HID 技术验证 | ✅ 已完成 | 2026-12-23 OPPO PEGM00（Android 13）+ Windows 11 实机通过 HID-001～009；见 `docs/10_M0_DEVICE_VERIFICATION_REPORT.md` |
 | M1 输入协议与触控板 | ✅ 代码完成（待实机手势验证） | 2026-12-24 完成 `input/` 手势/运动/滚动/拖拽状态机与触控板验证区，59 个单元测试通过；待真机跑 IN-001～IN-014 |
-| M2 连接管理与兼容性 | ⏳ 未开始 | — |
-| M3 UI 与本地设置 | ⏳ 未开始 | — |
-| M4 测试与发布 | ⏳ 未开始 | — |
+| M2 连接管理与兼容性 | ✅ 代码完成（待实机连接用例验证） | 2026-12-24 完成 `CompatibilityChecker`、诊断快照、错误码文案与可观察状态机，69 个单元测试通过；待真机跑 CON-001～CON-012 |
+| M3 UI 与本地设置 | ✅ 代码完成（待实机 UI/交互验证） | 2026-12-24 完成底部三页导航、鼠标/设备/设置页、首次连接引导、DataStore 设置与上次设备接入、屏幕常亮与无障碍标签，74 个单元测试通过；待真机验证全部 UI 与手势/连接用例 |
+| M4 测试与发布 | ⏳ 待统一实机验证 | Debug/Release APK 构建、74 个单元测试、Debug/Release Lint 均通过（0 问题）；待按「实机测试最后统一再做」执行 IN/CON 用例与稳定性矩阵，签名密钥与测试机矩阵待用户提供 |
 
 ### M1 切片标注
 - ✅ `HidReportBuilder` / `MouseReportSender` / 位移拆包 / 按键状态管理（M0 已完成）
@@ -34,6 +34,28 @@ Pocket Mouse 是一款免费、无广告的 Android 原生工具，通过 Androi
 - ✅ `PocketMouseInputController`：实现 `docs/03` 接口并输出 `MouseCommand`
 - ✅ 触控板验证区接入 `M0Screen`，支持锁定拖拽视觉提示与触觉反馈
 - ⏳ 真机手势用例 IN-001～IN-014、滚轮方向确认与灵敏度标定
+
+### M2 切片标注
+- ✅ `BluetoothPlatform` / `CompatibilityChecker`：API、蓝牙硬件、权限、蓝牙开关、HID Profile Proxy 运行时探测
+- ✅ `DiagnosticSnapshot` 与本地诊断展示（默认不含地址明文）
+- ✅ 错误码到用户提示映射（docs/03 §6、docs/06 §6）
+- ✅ HID 状态机、Bond 监听、前台自动恢复注册、断连释放与重连（M0 已实机验证）
+- ⏳ 真机连接/权限/兼容性用例 CON-001～CON-012
+
+### M3 切片标注
+- ✅ `PocketMouseApp`：底部导航（鼠标 / 设备 / 设置）、共享状态与输入控制器、上次连接设备本地记录
+- ✅ `MouseScreen` / `TouchpadArea`：主触控区、左右手独立左右键（按下/释放按真实时长）、锁定拖拽、屏幕常亮、顶栏设置快捷入口
+- ✅ `DeviceScreen`：蓝牙/HID Profile/注册/连接状态、连接新电脑、重新连接、系统蓝牙设置、兼容性检测与诊断、M0 技术验证页二级入口
+- ✅ `SettingsScreen`：指针速度、加速度、滚动速度、左右手模式、单击/触觉/常亮/拖拽开关（至少保留一项）、恢复默认设置
+- ✅ `OnboardingScreen`：一次性六步首次连接引导；`DataStore` 设置/上次设备/引导状态接入；无障碍标签与文字+图标状态提示
+- ✅ 新增 `androidx.compose.material:material-icons-core`（Apache 2.0）仅用于底部导航与设置图标
+- ⏳ 真机 UI 布局、手势 IN-001～IN-014 与连接 CON-001～CON-012 统一验证
+
+### M4 切片标注（非实机准备）
+- ✅ Debug / Release APK 构建与 Lint 通过（0 问题）；74 个单元测试全部通过
+- ✅ 合并清单核对：仅蓝牙 `CONNECT` / `ADVERTISE`（及 API 30 以下 legacy 权限），无网络、定位、`BLUETOOTH_SCAN` 权限，无广告/分析/崩溃统计 SDK
+- ⏳ 统一实机测试：IN-001～IN-014、CON-001～CON-012、滚轮方向确认与灵敏度标定、30 分钟稳定性等矩阵
+- ⏳ 签名 APK/AAB 发布配置（需用户确认签名密钥与分发渠道）
 
 ## 文档索引
 | 文件 | 内容 |

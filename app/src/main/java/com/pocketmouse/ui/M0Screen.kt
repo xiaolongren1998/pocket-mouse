@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -33,11 +34,14 @@ import com.pocketmouse.bluetooth.HidConnectionState
 import com.pocketmouse.bluetooth.HidDeviceManager
 import com.pocketmouse.bluetooth.HidRegistrationState
 import com.pocketmouse.bluetooth.PairingState
+import com.pocketmouse.compatibility.AndroidBluetoothPlatform
+import com.pocketmouse.compatibility.CompatibilityChecker
+import com.pocketmouse.diagnostics.DiagnosticSnapshotProvider
 import com.pocketmouse.hid.MouseButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val CompactButtonPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+internal val CompactButtonPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
 
 /**
  * M0 技术验证页：只验证真实 HID 链路，不是最终产品 UI。
@@ -53,6 +57,12 @@ fun M0Screen(
     val bluetoothEnabled by manager.bluetoothEnabled.collectAsState()
     val logs by manager.logs.collectAsState()
     val permissionsGranted by manager.permissionsGranted.collectAsState()
+    val context = LocalContext.current
+    val platform = remember(context.applicationContext) { AndroidBluetoothPlatform(context.applicationContext) }
+    val checker = remember(platform) { CompatibilityChecker(platform) }
+    val snapshotProvider = remember(context.applicationContext, platform) {
+        DiagnosticSnapshotProvider(context.applicationContext, platform)
+    }
     var bondedDevices by remember { mutableStateOf(emptyList<BondedDevice>()) }
 
     LaunchedEffect(state.registration, state.connection, state.bonded, proxyReady, permissionsGranted) {
@@ -82,7 +92,7 @@ fun M0Screen(
             StatusRow("HID 注册", registrationLabel(state.registration))
             StatusRow("HID 连接", connectionLabel(state.connection))
             StatusRow("配对状态", pairingLabel(state.bonded))
-            StatusRow("当前电脑", state.connectedDeviceAddress?.let(::maskAddress) ?: "无")
+            StatusRow("当前电脑", state.connectedDeviceAddress?.let(::maskDeviceAddress) ?: "无")
             StatusRow("最近错误码", state.lastErrorCode ?: "无")
         }
 
@@ -161,7 +171,7 @@ fun M0Screen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(device.name ?: "未知设备", style = MaterialTheme.typography.bodyMedium)
-                            Text(maskAddress(device.address), style = MaterialTheme.typography.bodySmall)
+                            Text(maskDeviceAddress(device.address), style = MaterialTheme.typography.bodySmall)
                         }
                         OutlinedButton(
                             onClick = { manager.connect(device.address) },
@@ -224,6 +234,12 @@ fun M0Screen(
 
         TouchpadVerificationCard(manager = manager, isConnected = isConnected)
 
+        DeviceDiagnosticsCard(
+            manager = manager,
+            checker = checker,
+            snapshotProvider = snapshotProvider
+        )
+
         SectionCard("日志（最新在前）") {
             if (logs.isEmpty()) {
                 Text("暂无日志", style = MaterialTheme.typography.bodySmall)
@@ -258,7 +274,7 @@ internal fun SectionCard(
 }
 
 @Composable
-private fun StatusRow(label: String, value: String) {
+internal fun StatusRow(label: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -290,33 +306,12 @@ private fun TestButton(
     }
 }
 
-private fun registrationLabel(state: HidRegistrationState): String = when (state) {
-    HidRegistrationState.NOT_REQUESTED -> "未发起"
-    HidRegistrationState.REGISTERING -> "注册中"
-    HidRegistrationState.REGISTERED -> "已注册"
-    HidRegistrationState.UNREGISTERING -> "注销中"
-    HidRegistrationState.FAILED -> "失败"
-}
-
-private fun connectionLabel(state: HidConnectionState): String = when (state) {
-    HidConnectionState.DISCONNECTED -> "未连接"
-    HidConnectionState.CONNECTING -> "连接中"
-    HidConnectionState.CONNECTED -> "已连接"
-    HidConnectionState.DISCONNECTING -> "断开中"
-    HidConnectionState.UNKNOWN -> "未知"
-}
-
 private fun pairingLabel(state: PairingState): String = when (state) {
     PairingState.NOT_BONDED -> "未配对"
     PairingState.BONDING -> "配对中"
     PairingState.BONDED -> "已配对"
     PairingState.BOND_NONE -> "未配对"
     PairingState.UNKNOWN -> "未知"
-}
-
-private fun maskAddress(address: String): String {
-    val parts = address.split(":")
-    return if (parts.size >= 2) "**:**:**:${parts.takeLast(2).joinToString(":")}" else "****"
 }
 
 private const val MOVE_STEP = 20

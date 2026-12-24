@@ -1,0 +1,232 @@
+package com.pocketmouse.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.pocketmouse.data.AccelerationMode
+import com.pocketmouse.data.Handedness
+import com.pocketmouse.data.MouseSettings
+
+/**
+ * 页面 C：设置页（docs/06 §5）。所有改动立即写入 DataStore。
+ */
+@Composable
+fun SettingsScreen(
+    settings: MouseSettings,
+    onUpdate: ((MouseSettings) -> MouseSettings) -> Unit,
+    onReset: () -> Unit
+) {
+    var showResetConfirm by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("设置", style = MaterialTheme.typography.titleLarge)
+
+        SectionCard("指针速度") {
+            val presets = listOf("低" to 0.7f, "中" to 1.0f, "高" to 1.6f)
+            val presetName = presets.firstOrNull { kotlin.math.abs(settings.sensitivity - it.second) < 0.01f }?.first
+                ?: "自定义"
+            Text(
+                text = "当前：$presetName ${formatFactor(settings.sensitivity)}（低 0.7 / 中 1.0 / 高 1.6）",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                presets.forEach { (label, value) ->
+                    FilterChip(
+                        selected = kotlin.math.abs(settings.sensitivity - value) < 0.01f,
+                        onClick = { onUpdate { it.copy(sensitivity = value) } },
+                        label = { Text(label) }
+                    )
+                }
+            }
+            Slider(
+                value = settings.sensitivity,
+                onValueChange = { value -> onUpdate { it.copy(sensitivity = value) } },
+                valueRange = 0.4f..2.5f,
+                modifier = Modifier.semantics { contentDescription = "指针速度" }
+            )
+        }
+
+        SectionCard("加速度") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AccelerationMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = settings.accelerationMode == mode,
+                        onClick = { onUpdate { it.copy(accelerationMode = mode) } },
+                        label = {
+                            Text(
+                                when (mode) {
+                                    AccelerationMode.OFF -> "关闭"
+                                    AccelerationMode.STANDARD -> "标准"
+                                    AccelerationMode.ENHANCED -> "增强"
+                                }
+                            )
+                        }
+                    )
+                }
+            }
+            Text(
+                text = "加速度与速度的实际手感需在 Windows 真机标定。",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+
+        SectionCard("滚动速度") {
+            Text(
+                text = "当前：${formatFactor(settings.scrollSensitivity)}（低 0.7 / 中 1.0 / 高 1.5）",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("低" to 0.7f, "中" to 1.0f, "高" to 1.5f).forEach { (label, value) ->
+                    FilterChip(
+                        selected = kotlin.math.abs(settings.scrollSensitivity - value) < 0.01f,
+                        onClick = { onUpdate { it.copy(scrollSensitivity = value) } },
+                        label = { Text(label) }
+                    )
+                }
+            }
+            Slider(
+                value = settings.scrollSensitivity,
+                onValueChange = { value -> onUpdate { it.copy(scrollSensitivity = value) } },
+                valueRange = 0.5f..2.0f,
+                modifier = Modifier.semantics { contentDescription = "滚动速度" }
+            )
+        }
+
+        SectionCard("操作与布局") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = settings.handedness == Handedness.RIGHT,
+                    onClick = { onUpdate { it.copy(handedness = Handedness.RIGHT) } },
+                    label = { Text("右手模式") }
+                )
+                FilterChip(
+                    selected = settings.handedness == Handedness.LEFT,
+                    onClick = { onUpdate { it.copy(handedness = Handedness.LEFT) } },
+                    label = { Text("左手模式") }
+                )
+            }
+            SettingSwitch(
+                title = "触控区单击",
+                checked = settings.tapToClickEnabled,
+                onCheckedChange = { value -> onUpdate { it.copy(tapToClickEnabled = value) } }
+            )
+            SettingSwitch(
+                title = "触觉反馈",
+                checked = settings.hapticFeedbackEnabled,
+                onCheckedChange = { value -> onUpdate { it.copy(hapticFeedbackEnabled = value) } }
+            )
+            SettingSwitch(
+                title = "鼠标页屏幕常亮",
+                checked = settings.keepScreenOnInMousePage,
+                onCheckedChange = { value -> onUpdate { it.copy(keepScreenOnInMousePage = value) } }
+            )
+        }
+
+        SectionCard("拖拽") {
+            val onlyLongPress = settings.longPressDragEnabled && !settings.lockedDragEnabled
+            val onlyLockedDrag = !settings.longPressDragEnabled && settings.lockedDragEnabled
+            SettingSwitch(
+                title = "长按拖拽",
+                checked = settings.longPressDragEnabled,
+                enabled = !onlyLongPress,
+                onCheckedChange = { value -> onUpdate { it.copy(longPressDragEnabled = value) } }
+            )
+            SettingSwitch(
+                title = "锁定拖拽",
+                checked = settings.lockedDragEnabled,
+                enabled = !onlyLockedDrag,
+                onCheckedChange = { value -> onUpdate { it.copy(lockedDragEnabled = value) } }
+            )
+            Text(
+                text = "长按拖拽与锁定拖拽至少保留一项开启。",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+
+        OutlinedButton(
+            onClick = { showResetConfirm = true },
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = CompactButtonPadding
+        ) {
+            Text("恢复默认设置")
+        }
+    }
+
+    if (showResetConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirm = false },
+            title = { Text("恢复默认设置") },
+            text = { Text("将清除全部本地鼠标与手势设置，已配对设备不受影响。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showResetConfirm = false
+                        onReset()
+                    }
+                ) {
+                    Text("确认")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetConfirm = false }) {
+                    Text("取消")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SettingSwitch(
+    title: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyMedium)
+        Switch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.semantics { contentDescription = title }
+        )
+    }
+}
+
+private fun formatFactor(value: Float): String = String.format(java.util.Locale.US, "%.2f", value)
