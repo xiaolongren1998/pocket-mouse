@@ -57,7 +57,7 @@ fun SettingsScreen(
             val presetName = presets.firstOrNull { kotlin.math.abs(settings.sensitivity - it.second) < 0.01f }?.first
                 ?: "自定义"
             Text(
-                text = "当前：$presetName ${formatFactor(settings.sensitivity)}（低 0.7 / 中 1.0 / 高 1.6）",
+                text = "当前：$presetName",
                 style = MaterialTheme.typography.bodySmall
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -96,18 +96,22 @@ fun SettingsScreen(
                 }
             }
             Text(
-                text = "加速度与速度的实际手感需在 Windows 真机标定。",
+                text = "关闭：匀速移动；标准：慢移稳、快移快；增强：快甩跨屏更快。",
                 style = MaterialTheme.typography.bodySmall
             )
         }
 
         SectionCard("滚动速度") {
+            val scrollPresets = listOf("低" to 0.7f, "中" to 1.0f, "高" to 1.5f)
+            val scrollPresetName = scrollPresets.firstOrNull {
+                kotlin.math.abs(settings.scrollSensitivity - it.second) < 0.01f
+            }?.first ?: "自定义"
             Text(
-                text = "当前：${formatFactor(settings.scrollSensitivity)}（低 0.7 / 中 1.0 / 高 1.5）",
+                text = "当前：$scrollPresetName",
                 style = MaterialTheme.typography.bodySmall
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("低" to 0.7f, "中" to 1.0f, "高" to 1.5f).forEach { (label, value) ->
+                scrollPresets.forEach { (label, value) ->
                     FilterChip(
                         selected = kotlin.math.abs(settings.scrollSensitivity - value) < 0.01f,
                         onClick = { onUpdate { it.copy(scrollSensitivity = value) } },
@@ -123,7 +127,7 @@ fun SettingsScreen(
             )
         }
 
-        SectionCard("操作与布局") {
+        SectionCard("操作与反馈") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = settings.handedness == Handedness.RIGHT,
@@ -142,9 +146,14 @@ fun SettingsScreen(
                 onCheckedChange = { value -> onUpdate { it.copy(tapToClickEnabled = value) } }
             )
             SettingSwitch(
-                title = "触觉反馈",
+                title = "触觉反馈（点击/滚轮/拖拽）",
                 checked = settings.hapticFeedbackEnabled,
                 onCheckedChange = { value -> onUpdate { it.copy(hapticFeedbackEnabled = value) } }
+            )
+            SettingSwitch(
+                title = "按键提示音（受系统音量影响）",
+                checked = settings.soundFeedbackEnabled,
+                onCheckedChange = { value -> onUpdate { it.copy(soundFeedbackEnabled = value) } }
             )
             SettingSwitch(
                 title = "鼠标页屏幕常亮",
@@ -228,5 +237,3 @@ private fun SettingSwitch(
         )
     }
 }
-
-private fun formatFactor(value: Float): String = String.format(java.util.Locale.US, "%.2f", value)

@@ -19,7 +19,8 @@ import kotlinx.coroutines.flow.asStateFlow
 class PocketMouseInputController(
     private val sink: MouseCommandSink,
     initialSettings: MouseSettings = MouseSettings(),
-    gestureConfig: GestureConfig = GestureConfig()
+    gestureConfig: GestureConfig = GestureConfig(),
+    private val feedbackListener: (FeedbackEvent) -> Unit = {}
 ) : MouseInputController {
 
     private var settings: MouseSettings = initialSettings
@@ -33,6 +34,9 @@ class PocketMouseInputController(
 
     private val _dragMode = MutableStateFlow(DragMode.IDLE)
     val dragModeState: StateFlow<DragMode> = _dragMode.asStateFlow()
+
+    private val _leftButtonDown = MutableStateFlow(false)
+    val leftButtonDown: StateFlow<Boolean> = _leftButtonDown.asStateFlow()
 
     val isLocked: Boolean get() = dragController.isLocked
     val dragMode: DragMode get() = dragController.mode
@@ -120,7 +124,13 @@ class PocketMouseInputController(
 
     override fun onLockedDragToggle() {
         if (!connected || !settings.lockedDragEnabled) return
+        val previousLocked = dragController.isLocked
         dispatch(dragController.toggleLockedDrag())
+        if (dragController.isLocked != previousLocked) {
+            feedbackListener(
+                if (dragController.isLocked) FeedbackEvent.DRAG_LOCKED else FeedbackEvent.DRAG_UNLOCKED
+            )
+        }
     }
 
     override fun releaseAll() {
@@ -190,7 +200,22 @@ class PocketMouseInputController(
     }
 
     private fun dispatch(commands: List<MouseCommand>) {
+        for (command in commands) {
+            when (command) {
+                is MouseCommand.ButtonDown -> {
+                    if (command.button == MouseButton.LEFT) _leftButtonDown.value = true
+                    feedbackListener(FeedbackEvent.BUTTON_DOWN)
+                }
+                is MouseCommand.ButtonUp -> {
+                    if (command.button == MouseButton.LEFT) _leftButtonDown.value = false
+                    feedbackListener(FeedbackEvent.BUTTON_UP)
+                }
+                is MouseCommand.Scroll -> feedbackListener(FeedbackEvent.SCROLL_NOTCH)
+                MouseCommand.ReleaseAll -> _leftButtonDown.value = false
+                else -> Unit
+            }
+            sink.accept(command)
+        }
         _dragMode.value = dragController.mode
-        commands.forEach(sink::accept)
     }
 }

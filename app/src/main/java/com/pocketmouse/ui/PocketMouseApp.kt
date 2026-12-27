@@ -73,8 +73,29 @@ fun PocketMouseApp(
     val knownDevices by deviceRepository.knownDevices.collectAsState(emptyList())
     val onboardingCompleted by appStateRepository.onboardingCompleted.collectAsState(false)
 
-    val controller = remember(manager) { PocketMouseInputController(manager, settings) }
     val context = LocalContext.current
+    val feedbackPlayer = remember(context.applicationContext) {
+        FeedbackPlayer(context.applicationContext)
+    }
+    DisposableEffect(feedbackPlayer) {
+        onDispose { feedbackPlayer.close() }
+    }
+    val latestSettings = remember { mutableStateOf(settings) }
+    latestSettings.value = settings
+    val controller = remember(manager, feedbackPlayer) {
+        PocketMouseInputController(
+            sink = manager,
+            initialSettings = settings,
+            feedbackListener = { event ->
+                val current = latestSettings.value
+                feedbackPlayer.play(
+                    event = event,
+                    hapticEnabled = current.hapticFeedbackEnabled,
+                    soundEnabled = current.soundFeedbackEnabled
+                )
+            }
+        )
+    }
     val platform = remember(context.applicationContext) {
         AndroidBluetoothPlatform(context.applicationContext)
     }
@@ -85,7 +106,6 @@ fun PocketMouseApp(
     val scope = rememberCoroutineScope()
 
     var currentTab by remember { mutableStateOf(AppTab.MOUSE) }
-    var showM0Verification by remember { mutableStateOf(false) }
     var pendingConnectAddress by remember { mutableStateOf<String?>(null) }
     var bondedDevices by remember { mutableStateOf(emptyList<BondedDevice>()) }
     var onboardingCompatibility by remember { mutableStateOf<CompatibilityResult?>(null) }
@@ -246,38 +266,27 @@ fun PocketMouseApp(
                     onOpenSettings = { currentTab = AppTab.SETTINGS }
                 )
 
-                AppTab.DEVICE -> {
-                    if (showM0Verification) {
-                        M0Screen(
-                            manager = manager,
-                            onRequestPermissions = onRequestPermissions,
-                            onRequestDiscoverable = onRequestDiscoverable
-                        )
-                    } else {
-                        DeviceScreen(
-                            manager = manager,
-                            state = state,
-                            proxyReady = proxyReady,
-                            bluetoothEnabled = bluetoothEnabled,
-                            permissionsGranted = permissionsGranted,
-                            bondedDevices = appDevices,
-                            lastDevice = lastDevice,
-                            checker = checker,
-                            snapshotProvider = snapshotProvider,
-                            onRequestPermissions = onRequestPermissions,
-                            onRequestNewConnection = ::requestNewConnection,
-                            onConnect = ::requestConnect,
-                            onOpenBluetoothSettings = onOpenBluetoothSettings,
-                            onClearLastDevice = {
-                                scope.launch { deviceRepository.clear() }
-                            },
-                            onForgetDevice = { address ->
-                                scope.launch { deviceRepository.forget(address) }
-                            },
-                            onToggleM0Verification = { showM0Verification = !showM0Verification }
-                        )
+                AppTab.DEVICE -> DeviceScreen(
+                    manager = manager,
+                    state = state,
+                    proxyReady = proxyReady,
+                    bluetoothEnabled = bluetoothEnabled,
+                    permissionsGranted = permissionsGranted,
+                    bondedDevices = appDevices,
+                    lastDevice = lastDevice,
+                    checker = checker,
+                    snapshotProvider = snapshotProvider,
+                    onRequestPermissions = onRequestPermissions,
+                    onRequestNewConnection = ::requestNewConnection,
+                    onConnect = ::requestConnect,
+                    onOpenBluetoothSettings = onOpenBluetoothSettings,
+                    onClearLastDevice = {
+                        scope.launch { deviceRepository.clear() }
+                    },
+                    onForgetDevice = { address ->
+                        scope.launch { deviceRepository.forget(address) }
                     }
-                }
+                )
 
                 AppTab.SETTINGS -> SettingsScreen(
                     settings = settings,

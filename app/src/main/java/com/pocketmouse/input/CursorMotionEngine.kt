@@ -9,7 +9,7 @@ data class MotionDelta(val dx: Int, val dy: Int)
 /**
  * 将触控像素位移转换为相对 HID 位移计数。
  * - 速度估算：位移 / deltaTimeMs
- * - 加速度曲线：OFF / STANDARD / ENHANCED
+ * - 加速度曲线：OFF / STANDARD / ENHANCED（带饱和上限，防止甩动过头）
  * - 小数余数按轴累积，避免慢速移动被截断为 0
  *
  * BASE_GAIN 是初始标定值：M0 实测 Windows 指针加速约 1.6 倍，

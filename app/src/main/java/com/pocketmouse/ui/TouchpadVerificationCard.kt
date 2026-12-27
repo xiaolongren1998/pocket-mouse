@@ -28,8 +28,7 @@ fun TouchpadVerificationCard(
         TouchpadArea(controller = controller, isConnected = isConnected)
         LockedDragButton(
             controller = controller,
-            isConnected = isConnected,
-            hapticEnabled = true
+            isConnected = isConnected
         )
     }
 }

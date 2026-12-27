@@ -5,7 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,12 +18,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -34,7 +32,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
 /**
- * 主触控区：单指移动/点击/双击/长按拖拽、双指垂直滚动。
+ * 主触控区：保留全屏大行程，单指移动/点击/双击/长按拖拽、双指垂直滚动。
+ * 抬指零位移零点击（clutch），重新落指超过 touch slop 才继续移动；
  * 冲突优先级由 PocketMouseInputController + GestureDetector 保证（docs/06）。
  */
 @Composable
@@ -55,7 +54,6 @@ fun TouchpadArea(
 
     Box(
         modifier = modifier
-            .fillMaxWidth()
             .background(
                 color = if (isConnected) {
                     MaterialTheme.colorScheme.surfaceVariant
@@ -95,25 +93,15 @@ fun TouchpadArea(
 fun LockedDragButton(
     controller: PocketMouseInputController,
     isConnected: Boolean,
-    hapticEnabled: Boolean,
     modifier: Modifier = Modifier
 ) {
     val dragMode by controller.dragModeState.collectAsState()
-    val hapticFeedback = LocalHapticFeedback.current
     val locked = dragMode == DragMode.LOCKED_DRAGGING
     OutlinedButton(
-        onClick = {
-            controller.onLockedDragToggle()
-            if (controller.isLocked && hapticEnabled) {
-                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-            }
-        },
+        onClick = { controller.onLockedDragToggle() },
         enabled = isConnected,
         modifier = modifier.heightIn(min = 48.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            horizontal = 12.dp,
-            vertical = 8.dp
-        )
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
     ) {
         Text(
             text = if (locked) "拖拽已锁定，再次点击结束" else "锁定拖拽",

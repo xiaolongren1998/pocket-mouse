@@ -231,4 +231,32 @@ class PocketMouseInputControllerTest {
             sink.drain()
         )
     }
+
+    @Test
+    fun discreteEvents_emitButtonScrollAndDragFeedback() {
+        val sink = FakeSink()
+        val feedback = mutableListOf<FeedbackEvent>()
+        val controller = PocketMouseInputController(
+            sink,
+            MouseSettings(accelerationMode = AccelerationMode.OFF),
+            feedbackListener = feedback::add
+        )
+        controller.onButtonDown(MouseButton.LEFT)
+        controller.onButtonUp(MouseButton.LEFT)
+        controller.onScroll(-24f)
+        controller.onLockedDragToggle()
+        controller.onLockedDragToggle()
+        assertEquals(
+            listOf(
+                FeedbackEvent.BUTTON_DOWN,
+                FeedbackEvent.BUTTON_UP,
+                FeedbackEvent.SCROLL_NOTCH,
+                FeedbackEvent.BUTTON_DOWN,
+                FeedbackEvent.DRAG_LOCKED,
+                FeedbackEvent.BUTTON_UP,
+                FeedbackEvent.DRAG_UNLOCKED
+            ),
+            feedback
+        )
+    }
 }

@@ -1,7 +1,8 @@
 package com.pocketmouse.data
 
 /**
- * 本地鼠标设置模型（见 docs/05）。M1 阶段先以默认值驱动输入引擎，持久化在 M3 接入 DataStore。
+ * 本地鼠标设置模型（见 docs/05、docs/06）。
+ * 保持大行程触控区与最少模式，避免盲操作时增加记忆负担。
  */
 data class MouseSettings(
     val sensitivity: Float = 1.0f,       // 建议范围 0.4..2.5
@@ -9,6 +10,7 @@ data class MouseSettings(
     val scrollSensitivity: Float = 1.0f, // 建议范围 0.5..2.0
     val tapToClickEnabled: Boolean = true,
     val hapticFeedbackEnabled: Boolean = true,
+    val soundFeedbackEnabled: Boolean = false,
     val keepScreenOnInMousePage: Boolean = true,
     val handedness: Handedness = Handedness.RIGHT,
     val longPressDragEnabled: Boolean = true,

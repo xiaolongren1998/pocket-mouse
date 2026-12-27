@@ -70,6 +70,7 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
                     ?: defaults.scrollSensitivity,
                 tapToClickEnabled = prefs[KEY_TAP_TO_CLICK] ?: defaults.tapToClickEnabled,
                 hapticFeedbackEnabled = prefs[KEY_HAPTIC_FEEDBACK] ?: defaults.hapticFeedbackEnabled,
+                soundFeedbackEnabled = prefs[KEY_SOUND_FEEDBACK] ?: defaults.soundFeedbackEnabled,
                 keepScreenOnInMousePage = prefs[KEY_KEEP_SCREEN_ON] ?: defaults.keepScreenOnInMousePage,
                 handedness = MouseSettingsCodec.handednessFromString(prefs[KEY_HANDEDNESS]),
                 longPressDragEnabled = prefs[KEY_LONG_PRESS_DRAG] ?: defaults.longPressDragEnabled,
@@ -87,6 +88,7 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
             prefs[KEY_SCROLL_SENSITIVITY] = next.scrollSensitivity
             prefs[KEY_TAP_TO_CLICK] = next.tapToClickEnabled
             prefs[KEY_HAPTIC_FEEDBACK] = next.hapticFeedbackEnabled
+            prefs[KEY_SOUND_FEEDBACK] = next.soundFeedbackEnabled
             prefs[KEY_KEEP_SCREEN_ON] = next.keepScreenOnInMousePage
             prefs[KEY_HANDEDNESS] = MouseSettingsCodec.handednessToString(next.handedness)
             prefs[KEY_LONG_PRESS_DRAG] = next.longPressDragEnabled
@@ -104,6 +106,7 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
         val KEY_SCROLL_SENSITIVITY = floatPreferencesKey("scroll_sensitivity")
         val KEY_TAP_TO_CLICK = booleanPreferencesKey("tap_to_click_enabled")
         val KEY_HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback_enabled")
+        val KEY_SOUND_FEEDBACK = booleanPreferencesKey("sound_feedback_enabled")
         val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
         val KEY_HANDEDNESS = stringPreferencesKey("handedness")
         val KEY_LONG_PRESS_DRAG = booleanPreferencesKey("long_press_drag_enabled")

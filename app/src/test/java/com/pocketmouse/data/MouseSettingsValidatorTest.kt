@@ -35,6 +35,14 @@ class MouseSettingsValidatorTest {
     }
 
     @Test
+    fun defaults_keepTapToClickAndHapticsEnabled() {
+        val defaults = MouseSettings()
+        assertTrue(defaults.tapToClickEnabled)
+        assertTrue(defaults.hapticFeedbackEnabled)
+        assertFalse(defaults.soundFeedbackEnabled)
+    }
+
+    @Test
     fun codec_roundTripsEnumsAndFallsBackSafely() {
         assertEquals(AccelerationMode.OFF, MouseSettingsCodec.accelerationFromString("OFF"))
         assertEquals(AccelerationMode.ENHANCED, MouseSettingsCodec.accelerationFromString("ENHANCED"))

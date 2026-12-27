@@ -2,7 +2,6 @@ package com.pocketmouse.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -11,14 +10,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.pocketmouse.bluetooth.ErrorMessages
@@ -121,14 +117,14 @@ fun OnboardingScreen(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = CompactButtonPadding
             ) {
-                Text("允许发现(120s)")
+                Text("让电脑发现本机")
             }
         }
 
         SectionCard("Step 4～5 · 在 Windows 添加手机") {
             Text(
-                "在 Windows 打开「设置 > 蓝牙和设备 > 添加设备 > 蓝牙」，选择本机（Pocket Mouse）并完成系统配对，" +
-                    "随后等待鼠标连接建立。不同 Windows 版本的菜单名称可能略有差异。",
+                "在 Windows 打开「设置 > 蓝牙和设备 > 添加设备 > 蓝牙」，选择本机（Pocket Mouse）；" +
+                    "若手机弹出蓝牙配对确认，请点「配对」，随后等待鼠标连接建立。不同 Windows 版本的菜单名称可能略有差异。",
                 style = MaterialTheme.typography.bodySmall
             )
             StatusRow(
@@ -151,7 +147,7 @@ fun OnboardingScreen(
         SectionCard("Step 6 · 开始使用") {
             Text(
                 "单指移动光标，单指轻点/双击为左键，双指上下滑动为滚轮，长按后移动可拖拽；" +
-                    "也可使用底部独立左右键和锁定拖拽。",
+                    "也可使用底部独立左右键，按住「左键」再滑动可直接拖动。",
                 style = MaterialTheme.typography.bodySmall
             )
             Button(
@@ -160,16 +156,6 @@ fun OnboardingScreen(
                 contentPadding = CompactButtonPadding
             ) {
                 Text("进入鼠标页")
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(onClick = onFinish) {
-                Text("跳过引导（之后可在设备页随时连接）")
             }
         }
     }

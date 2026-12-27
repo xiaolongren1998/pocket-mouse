@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -25,13 +24,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -45,7 +42,7 @@ import com.pocketmouse.input.PocketMouseInputController
 
 /**
  * 页面 A：鼠标页（docs/06 §2）。
- * 触控区占据主要可用高度，底部为左右键与拖拽锁定入口。
+ * 保持全屏大行程触控区与最少模式，避免盲操作时频繁抬指重摆或记忆控件位置。
  */
 @Composable
 fun MouseScreen(
@@ -57,15 +54,9 @@ fun MouseScreen(
     onOpenSettings: () -> Unit
 ) {
     val state by manager.state.collectAsState()
-    val view = LocalView.current
     val errorMessage = ErrorMessages.messageFor(state.lastErrorCode)
+    val leftButtonDown by controller.leftButtonDown.collectAsState()
 
-    DisposableEffect(settings.keepScreenOnInMousePage) {
-        val previous = view.keepScreenOn
-        view.keepScreenOn = settings.keepScreenOnInMousePage
-        onDispose { view.keepScreenOn = previous }
-    }
-    // 离开页面时强制退出拖拽并释放按键（docs/06 §2）
     DisposableEffect(controller) {
         onDispose { controller.forceRelease() }
     }
@@ -120,7 +111,9 @@ fun MouseScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            hint = if (settings.longPressDragEnabled) {
+            hint = if (leftButtonDown) {
+                "左键按住中 · 移动即可拖动"
+            } else if (settings.longPressDragEnabled) {
                 "单指移动 / 点击 / 双击 / 双指滚动 / 长按拖拽"
             } else {
                 "单指移动 / 点击 / 双击 / 双指滚动"
@@ -146,7 +139,7 @@ fun MouseScreen(
                     button = button,
                     controller = controller,
                     enabled = isConnected,
-                    hapticEnabled = settings.hapticFeedbackEnabled,
+                    externalPressed = button == MouseButton.LEFT && leftButtonDown,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -161,12 +154,11 @@ fun MouseScreen(
                 LockedDragButton(
                     controller = controller,
                     isConnected = isConnected,
-                    hapticEnabled = settings.hapticFeedbackEnabled,
                     modifier = Modifier.weight(1f)
                 )
             }
             Text(
-                text = "双指上下滑动 = 滚轮",
+                text = "双指上下滑动 = 滚轮 · 按住左键再滑动 = 拖动",
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.weight(1f)
             )
@@ -180,11 +172,11 @@ private fun MouseButtonPad(
     button: MouseButton,
     controller: PocketMouseInputController,
     enabled: Boolean,
-    hapticEnabled: Boolean,
+    externalPressed: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val pressedState = remember { mutableStateOf(false) }
-    val haptic = LocalHapticFeedback.current
+    val pressed = pressedState.value || (enabled && externalPressed)
 
     LaunchedEffect(enabled) {
         if (!enabled && pressedState.value) {
@@ -207,7 +199,7 @@ private fun MouseButtonPad(
             .background(
                 color = when {
                     !enabled -> MaterialTheme.colorScheme.surfaceVariant
-                    pressedState.value -> MaterialTheme.colorScheme.primaryContainer
+                    pressed -> MaterialTheme.colorScheme.primaryContainer
                     else -> MaterialTheme.colorScheme.secondaryContainer
                 },
                 shape = RoundedCornerShape(12.dp)
@@ -224,9 +216,6 @@ private fun MouseButtonPad(
                                             .forEach { change ->
                                                 pressedState.value = true
                                                 controller.onButtonDown(button)
-                                                if (hapticEnabled) {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                }
                                                 change.consume()
                                             }
                                     }
