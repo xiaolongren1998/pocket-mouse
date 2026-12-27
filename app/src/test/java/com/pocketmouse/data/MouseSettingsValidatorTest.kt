@@ -37,6 +37,7 @@ class MouseSettingsValidatorTest {
     @Test
     fun defaults_keepTapToClickAndHapticsEnabled() {
         val defaults = MouseSettings()
+        assertEquals(InputMode.TOUCHPAD, defaults.inputMode)
         assertTrue(defaults.tapToClickEnabled)
         assertTrue(defaults.hapticFeedbackEnabled)
         assertFalse(defaults.soundFeedbackEnabled)
@@ -51,5 +52,9 @@ class MouseSettingsValidatorTest {
         assertEquals(Handedness.LEFT, MouseSettingsCodec.handednessFromString("LEFT"))
         assertEquals(Handedness.RIGHT, MouseSettingsCodec.handednessFromString(null))
         assertEquals("LEFT", MouseSettingsCodec.handednessToString(Handedness.LEFT))
+        assertEquals(InputMode.AIR_MOUSE, MouseSettingsCodec.inputModeFromString("AIR_MOUSE"))
+        assertEquals(InputMode.TOUCHPAD, MouseSettingsCodec.inputModeFromString("garbage"))
+        assertEquals(InputMode.TOUCHPAD, MouseSettingsCodec.inputModeFromString(null))
+        assertEquals("AIR_MOUSE", MouseSettingsCodec.inputModeToString(InputMode.AIR_MOUSE))
     }
 }

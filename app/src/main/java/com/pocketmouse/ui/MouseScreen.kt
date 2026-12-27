@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import com.pocketmouse.bluetooth.ErrorMessages
 import com.pocketmouse.bluetooth.HidDeviceManager
 import com.pocketmouse.data.Handedness
+import com.pocketmouse.data.InputMode
 import com.pocketmouse.data.MouseSettings
 import com.pocketmouse.hid.MouseButton
 import com.pocketmouse.input.PocketMouseInputController
@@ -105,61 +106,75 @@ fun MouseScreen(
             )
         }
 
-        TouchpadArea(
-            controller = controller,
-            isConnected = isConnected,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            hint = if (leftButtonDown) {
-                "左键按住中 · 移动即可拖动"
-            } else if (settings.longPressDragEnabled) {
-                "单指移动 / 点击 / 双击 / 双指滚动 / 长按拖拽"
-            } else {
-                "单指移动 / 点击 / 双击 / 双指滚动"
-            }
-        )
+        if (settings.inputMode == InputMode.AIR_MOUSE) {
+            AirMousePanel(
+                controller = controller,
+                isConnected = isConnected,
+                settings = settings,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            )
+        } else {
+            TouchpadArea(
+                controller = controller,
+                isConnected = isConnected,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                hint = if (leftButtonDown) {
+                    "左键按住中 · 移动即可拖动"
+                } else if (settings.longPressDragEnabled) {
+                    "单指移动 / 点击 / 双击 / 双指滚动 / 长按拖拽"
+                } else {
+                    "单指移动 / 点击 / 双击 / 双指滚动"
+                }
+            )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            val buttons = if (settings.handedness == Handedness.LEFT) {
-                listOf(MouseButton.RIGHT, MouseButton.LEFT)
-            } else {
-                listOf(MouseButton.LEFT, MouseButton.RIGHT)
-            }
-            buttons.forEach { button ->
-                MouseButtonPad(
-                    label = when (button) {
-                        MouseButton.LEFT -> "左键"
-                        MouseButton.RIGHT -> "右键"
-                        MouseButton.MIDDLE -> "中键"
-                    },
-                    button = button,
-                    controller = controller,
-                    enabled = isConnected,
-                    externalPressed = button == MouseButton.LEFT && leftButtonDown,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            MouseButtonsRow(
+                controller = controller,
+                isConnected = isConnected,
+                settings = settings
+            )
+
+            DragFooter(
+                controller = controller,
+                isConnected = isConnected,
+                settings = settings,
+                hint = "双指上下滑动 = 滚轮 · 按住左键再滑动 = 拖动"
+            )
         }
+    }
+}
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (settings.lockedDragEnabled) {
-                LockedDragButton(
-                    controller = controller,
-                    isConnected = isConnected,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Text(
-                text = "双指上下滑动 = 滚轮 · 按住左键再滑动 = 拖动",
-                style = MaterialTheme.typography.bodySmall,
+@Composable
+internal fun MouseButtonsRow(
+    controller: PocketMouseInputController,
+    isConnected: Boolean,
+    settings: MouseSettings,
+    modifier: Modifier = Modifier
+) {
+    val leftButtonDown by controller.leftButtonDown.collectAsState()
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        val buttons = if (settings.handedness == Handedness.LEFT) {
+            listOf(MouseButton.RIGHT, MouseButton.LEFT)
+        } else {
+            listOf(MouseButton.LEFT, MouseButton.RIGHT)
+        }
+        buttons.forEach { button ->
+            MouseButtonPad(
+                label = when (button) {
+                    MouseButton.LEFT -> "左键"
+                    MouseButton.RIGHT -> "右键"
+                    MouseButton.MIDDLE -> "中键"
+                },
+                button = button,
+                controller = controller,
+                enabled = isConnected,
+                externalPressed = button == MouseButton.LEFT && leftButtonDown,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -167,7 +182,35 @@ fun MouseScreen(
 }
 
 @Composable
-private fun MouseButtonPad(
+internal fun DragFooter(
+    controller: PocketMouseInputController,
+    isConnected: Boolean,
+    settings: MouseSettings,
+    hint: String,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (settings.lockedDragEnabled) {
+            LockedDragButton(
+                controller = controller,
+                isConnected = isConnected,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Text(
+            text = hint,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+internal fun MouseButtonPad(
     label: String,
     button: MouseButton,
     controller: PocketMouseInputController,

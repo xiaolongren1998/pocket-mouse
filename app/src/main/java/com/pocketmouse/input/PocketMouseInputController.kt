@@ -1,5 +1,6 @@
 package com.pocketmouse.input
 
+import com.pocketmouse.data.InputMode
 import com.pocketmouse.data.MouseSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -81,6 +82,23 @@ class PocketMouseInputController(
 
     override fun onTouchMove(dxPx: Float, dyPx: Float, deltaTimeMs: Long) {
         if (connected) dispatch(moveCommands(dxPx, dyPx, deltaTimeMs))
+    }
+
+    /**
+     * 原生模式传感器输入：把相对旋转角度换算为虚拟像素，复用同一套灵敏度/加速度/余数逻辑。
+     * 仅当操作模式为 [InputMode.AIR_MOUSE] 时生效。
+     */
+    fun onAirMouseRotation(delta: AirRotationDelta, deltaTimeMs: Long) {
+        if (!connected || settings.inputMode != InputMode.AIR_MOUSE) return
+        if (delta.isZero) return
+        val dxPx = delta.horizontalDeg * AIR_MOUSE_PIXELS_PER_DEGREE
+        val dyPx = delta.verticalDeg * AIR_MOUSE_PIXELS_PER_DEGREE
+        dispatch(moveCommands(dxPx, dyPx, deltaTimeMs))
+    }
+
+    companion object {
+        /** 1° 转动对应的虚拟像素；配合 BASE_GAIN 与灵敏度得到最终 HID 位移。 */
+        const val AIR_MOUSE_PIXELS_PER_DEGREE = 16f
     }
 
     override fun onTap() {

@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.pocketmouse.data.AccelerationMode
 import com.pocketmouse.data.Handedness
+import com.pocketmouse.data.InputMode
 import com.pocketmouse.data.MouseSettings
 
 /**
@@ -57,6 +58,30 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("设置", style = MaterialTheme.typography.titleLarge)
+
+        SectionCard("操作模式") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingOptionChip(
+                    label = "触控板",
+                    selected = settings.inputMode == InputMode.TOUCHPAD,
+                    onClick = { onUpdate { it.copy(inputMode = InputMode.TOUCHPAD) } }
+                )
+                SettingOptionChip(
+                    label = "原生模式",
+                    selected = settings.inputMode == InputMode.AIR_MOUSE,
+                    onClick = { onUpdate { it.copy(inputMode = InputMode.AIR_MOUSE) } }
+                )
+            }
+            Text(
+                text = when (settings.inputMode) {
+                    InputMode.TOUCHPAD ->
+                        "触控板：在屏幕大触控区滑动控制光标，轻点左键、双指滚动。"
+                    InputMode.AIR_MOUSE ->
+                        "原生模式：握持手机并转动来控制光标；下方左右键、右侧滚轮，按住上方区域可暂停并重新定位手部。"
+                },
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
 
         SectionCard("指针速度") {
             val presets = listOf("低" to 0.7f, "中" to 1.0f, "高" to 1.6f)

@@ -27,6 +27,11 @@ object MouseSettingsCodec {
         if (value == "LEFT") Handedness.LEFT else Handedness.RIGHT
 
     fun handednessToString(handedness: Handedness): String = handedness.name
+
+    fun inputModeFromString(value: String?): InputMode =
+        if (value == "AIR_MOUSE") InputMode.AIR_MOUSE else InputMode.TOUCHPAD
+
+    fun inputModeToString(mode: InputMode): String = mode.name
 }
 
 /**
@@ -64,6 +69,7 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
         val defaults = MouseSettings()
         MouseSettingsValidator.clamp(
             MouseSettings(
+                inputMode = MouseSettingsCodec.inputModeFromString(prefs[KEY_INPUT_MODE]),
                 sensitivity = prefs[KEY_SENSITIVITY]?.coerceIn(0.4f, 2.5f) ?: defaults.sensitivity,
                 accelerationMode = MouseSettingsCodec.accelerationFromString(prefs[KEY_ACCELERATION]),
                 scrollSensitivity = prefs[KEY_SCROLL_SENSITIVITY]?.coerceIn(0.5f, 2.0f)
@@ -83,6 +89,7 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
         val current = settings.first()
         val next = MouseSettingsValidator.clamp(transform(current))
         dataStore.edit { prefs ->
+            prefs[KEY_INPUT_MODE] = MouseSettingsCodec.inputModeToString(next.inputMode)
             prefs[KEY_SENSITIVITY] = next.sensitivity
             prefs[KEY_ACCELERATION] = MouseSettingsCodec.accelerationToString(next.accelerationMode)
             prefs[KEY_SCROLL_SENSITIVITY] = next.scrollSensitivity
@@ -101,6 +108,7 @@ class DataStoreSettingsRepository(context: Context) : SettingsRepository {
     }
 
     private companion object {
+        val KEY_INPUT_MODE = stringPreferencesKey("input_mode")
         val KEY_SENSITIVITY = floatPreferencesKey("sensitivity")
         val KEY_ACCELERATION = stringPreferencesKey("acceleration_mode")
         val KEY_SCROLL_SENSITIVITY = floatPreferencesKey("scroll_sensitivity")

@@ -1,6 +1,7 @@
 package com.pocketmouse.input
 
 import com.pocketmouse.data.AccelerationMode
+import com.pocketmouse.data.InputMode
 import com.pocketmouse.data.MouseSettings
 import com.pocketmouse.hid.MouseButton
 import org.junit.Assert.assertEquals
@@ -100,6 +101,42 @@ class PocketMouseInputControllerTest {
         assertEquals(listOf(MouseCommand.Move(31, 0)), sink.drain())
         controller.handle(TouchEvent.Up(1, 150f, 100f, 1040L))
         assertEquals(emptyList<MouseCommand>(), sink.drain())
+    }
+
+    @Test
+    fun airMouseRotation_onlyMovesInAirMode() {
+        val sink = FakeSink()
+        val controller = controller(sink)
+        controller.onAirMouseRotation(AirRotationDelta(10f, 0f), 20L)
+        assertEquals(emptyList<MouseCommand>(), sink.drain())
+
+        controller.setSettings(
+            MouseSettings(
+                inputMode = InputMode.AIR_MOUSE,
+                accelerationMode = AccelerationMode.OFF
+            )
+        )
+        controller.onAirMouseRotation(AirRotationDelta(10f, 0f), 20L)
+        // 10° * 16px/° * 0.62 = 99.2 -> 99
+        assertEquals(listOf(MouseCommand.Move(99, 0)), sink.drain())
+
+        controller.onAirMouseRotation(AirRotationDelta(0f, -5f), 20L)
+        assertEquals(listOf(MouseCommand.Move(0, -49)), sink.drain())
+    }
+
+    @Test
+    fun airMouseRotation_respectsConnectedState() {
+        val sink = FakeSink()
+        val controller = controller(
+            sink,
+            MouseSettings(
+                inputMode = InputMode.AIR_MOUSE,
+                accelerationMode = AccelerationMode.OFF
+            )
+        )
+        controller.setConnected(false)
+        controller.onAirMouseRotation(AirRotationDelta(10f, 10f), 20L)
+        assertEquals(listOf(MouseCommand.ReleaseAll), sink.drain())
     }
 
     @Test
