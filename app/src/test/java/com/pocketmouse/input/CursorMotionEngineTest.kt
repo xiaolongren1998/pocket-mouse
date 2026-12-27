@@ -24,10 +24,20 @@ class CursorMotionEngineTest {
         val enhanced = CursorMotionEngine(MouseSettings(accelerationMode = AccelerationMode.ENHANCED))
 
         assertEquals(1f, off.accelerationFactor(1f), 0.001f)
-        assertEquals(1.5f, standard.accelerationFactor(1f), 0.001f)
-        assertEquals(2f, enhanced.accelerationFactor(1f), 0.001f)
-        assertTrue(standard.accelerationFactor(100f) <= 2f)
-        assertTrue(enhanced.accelerationFactor(100f) <= 3f)
+        // 阈值以下保持线性，保护慢速精准定位
+        assertEquals(1f, standard.accelerationFactor(0.3f), 0.001f)
+        assertEquals(1f, enhanced.accelerationFactor(0.2f), 0.001f)
+        assertEquals(1.25f, standard.accelerationFactor(1f), 0.001f)
+        assertEquals(1.7f, enhanced.accelerationFactor(1f), 0.001f)
+        assertEquals(2f, standard.accelerationFactor(100f), 0.001f)
+        assertEquals(3f, enhanced.accelerationFactor(100f), 0.001f)
+    }
+
+    @Test
+    fun baseGain_compensatesWindowsPointerAmplification() {
+        // M0 实测 Windows 约 1.6 倍放大，0.62 count/px * 1.6 ≈ 1 px/px
+        assertEquals(0.62f, CursorMotionEngine.BASE_GAIN, 0.001f)
+        assertTrue(CursorMotionEngine.BASE_GAIN * 1.6f in 0.98f..1.02f)
     }
 
     @Test

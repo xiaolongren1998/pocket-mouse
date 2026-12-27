@@ -5,6 +5,7 @@ import com.pocketmouse.bluetooth.HidConnectionState
 import com.pocketmouse.bluetooth.HidRegistrationState
 import com.pocketmouse.bluetooth.HidRuntimeState
 import com.pocketmouse.bluetooth.PairingState
+import com.pocketmouse.bluetooth.reconnectDelayMs
 import com.pocketmouse.bluetooth.shouldAutoReconnect
 import com.pocketmouse.data.LastDevice
 import org.junit.Assert.assertEquals
@@ -120,5 +121,14 @@ class UiStateTextTest {
         assertFalse(shouldAutoReconnect(null, listOf("AA:BB:CC:DD:EE:79")))
         assertFalse(shouldAutoReconnect("AA:BB:CC:DD:EE:79", listOf("11:22:33:44:55:66")))
         assertFalse(shouldAutoReconnect("AA:BB:CC:DD:EE:79", emptyList()))
+    }
+
+    @Test
+    fun reconnectDelayMs_backsOffThenStops() {
+        assertEquals(1_000L, reconnectDelayMs(0))
+        assertEquals(3_000L, reconnectDelayMs(1))
+        assertEquals(8_000L, reconnectDelayMs(2))
+        assertNull(reconnectDelayMs(3))
+        assertNull(reconnectDelayMs(-1))
     }
 }

@@ -12,8 +12,10 @@ data class MotionDelta(val dx: Int, val dy: Int)
  * - 加速度曲线：OFF / STANDARD / ENHANCED（带饱和上限，防止甩动过头）
  * - 小数余数按轴累积，避免慢速移动被截断为 0
  *
- * BASE_GAIN 是初始标定值：M0 实测 Windows 指针加速约 1.6 倍，
- * 20 count → 约 32 px，因此 0.6 count/px 约为 1:1 手感初值，M1 真机再校准。
+ * 标定依据（M0 实机报告）：Windows「增强指针精度」使 ±20 count 放大为约 ±25～32 px
+ * （约 1.6 倍），因此 BASE_GAIN = 1 / 1.6 ≈ 0.62 count/px，使慢速移动接近手指 1:1。
+ * 加速度曲线在阈值以下保持线性 1.0，避免慢速精准定位被提前放大；
+ * 快速甩动才进入饱和加速，满足「慢速精准、快甩跨屏」。
  */
 class CursorMotionEngine(initialSettings: MouseSettings = MouseSettings()) {
 
@@ -49,18 +51,27 @@ class CursorMotionEngine(initialSettings: MouseSettings = MouseSettings()) {
 
     fun accelerationFactor(speedPxPerMs: Float): Float = when (settings.accelerationMode) {
         AccelerationMode.OFF -> 1f
-        AccelerationMode.STANDARD ->
-            (1f + speedPxPerMs / STANDARD_SPEED_DIVISOR).coerceIn(1f, STANDARD_MAX)
-        AccelerationMode.ENHANCED ->
-            (1f + speedPxPerMs / ENHANCED_SPEED_DIVISOR).coerceIn(1f, ENHANCED_MAX)
+        AccelerationMode.STANDARD -> {
+            val excess = (speedPxPerMs - STANDARD_SPEED_THRESHOLD).coerceAtLeast(0f)
+            (1f + excess / STANDARD_SPEED_DIVISOR).coerceIn(1f, STANDARD_MAX)
+        }
+        AccelerationMode.ENHANCED -> {
+            val excess = (speedPxPerMs - ENHANCED_SPEED_THRESHOLD).coerceAtLeast(0f)
+            (1f + excess / ENHANCED_SPEED_DIVISOR).coerceIn(1f, ENHANCED_MAX)
+        }
     }
 
     companion object {
-        const val BASE_GAIN = 0.6f
+        /** 补偿 Windows 约 1.6 倍指针放大，达到手指 1:1 初值。 */
+        const val BASE_GAIN = 0.62f
         const val MIN_SENSITIVITY = 0.4f
         const val MAX_SENSITIVITY = 2.5f
+        /** 约 500 px/s 以下保持线性，保护慢速精准定位。 */
+        const val STANDARD_SPEED_THRESHOLD = 0.5f
         const val STANDARD_SPEED_DIVISOR = 2.0f
         const val STANDARD_MAX = 2.0f
+        /** 约 300 px/s 以下保持线性。 */
+        const val ENHANCED_SPEED_THRESHOLD = 0.3f
         const val ENHANCED_SPEED_DIVISOR = 1.0f
         const val ENHANCED_MAX = 3.0f
     }

@@ -97,7 +97,7 @@ class PocketMouseInputControllerTest {
         val controller = controller(sink)
         controller.handle(TouchEvent.Down(1, 100f, 100f, 1000L))
         controller.handle(TouchEvent.Move(1, 150f, 100f, 1020L))
-        assertEquals(listOf(MouseCommand.Move(30, 0)), sink.drain())
+        assertEquals(listOf(MouseCommand.Move(31, 0)), sink.drain())
         controller.handle(TouchEvent.Up(1, 150f, 100f, 1040L))
         assertEquals(emptyList<MouseCommand>(), sink.drain())
     }
@@ -124,7 +124,7 @@ class PocketMouseInputControllerTest {
         assertEquals(emptyList<MouseCommand>(), controller.onTimeTick(1350L))
         controller.handle(TouchEvent.Move(1, 150f, 100f, 1360L))
         assertEquals(
-            listOf(MouseCommand.ButtonDown(MouseButton.LEFT), MouseCommand.Move(30, 0)),
+            listOf(MouseCommand.ButtonDown(MouseButton.LEFT), MouseCommand.Move(31, 0)),
             sink.drain()
         )
         controller.handle(TouchEvent.Up(1, 150f, 100f, 1400L))
@@ -141,7 +141,7 @@ class PocketMouseInputControllerTest {
 
         controller.handle(TouchEvent.Down(1, 100f, 100f, 1000L))
         controller.handle(TouchEvent.Move(1, 150f, 100f, 1020L))
-        assertEquals(listOf(MouseCommand.Move(30, 0)), sink.drain())
+        assertEquals(listOf(MouseCommand.Move(31, 0)), sink.drain())
         controller.handle(TouchEvent.Up(1, 150f, 100f, 1040L))
         assertEquals(emptyList<MouseCommand>(), sink.drain())
 
@@ -225,7 +225,7 @@ class PocketMouseInputControllerTest {
             listOf(
                 MouseCommand.Scroll(-1),
                 MouseCommand.ButtonDown(MouseButton.LEFT),
-                MouseCommand.Move(30, 0),
+                MouseCommand.Move(31, 0),
                 MouseCommand.ButtonUp(MouseButton.LEFT)
             ),
             sink.drain()

@@ -19,6 +19,7 @@ import com.pocketmouse.hid.HidDescriptor
 import com.pocketmouse.hid.HidReportBuilder
 import com.pocketmouse.hid.MouseButton
 import com.pocketmouse.hid.MouseReportSender
+import com.pocketmouse.hid.MoveCoalescer
 import com.pocketmouse.hid.ReportTransport
 import com.pocketmouse.input.MouseCommand
 import com.pocketmouse.input.MouseCommandSink
@@ -33,6 +34,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -51,8 +54,11 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
         (appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
     private val mainExecutor = ContextCompat.getMainExecutor(appContext)
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val sendExecutor = Executors.newSingleThreadExecutor()
+    private val sendExecutor = Executors.newSingleThreadScheduledExecutor()
     private val closed = AtomicBoolean(false)
+    private val moveCoalescer = MoveCoalescer()
+    @Volatile
+    private var moveFlushFuture: ScheduledFuture<*>? = null
 
     private val _state = MutableStateFlow(HidRuntimeState())
     val state: StateFlow<HidRuntimeState> = _state.asStateFlow()
@@ -86,6 +92,10 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
     private var autoReconnectAddress: String? = null
     private var discoverableUntilEpochMillis = 0L
     private var restoreAttempts = 0
+    private var reconnectAttempts = 0
+    private var reconnectScheduled = false
+    @Volatile
+    private var consecutiveSendFailures = 0
 
     private val sender = MouseReportSender(object : ReportTransport {
         override val isReady: Boolean
@@ -116,7 +126,24 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
                 _state.update { it.copy(registration = HidRegistrationState.REGISTERED, lastErrorCode = null) }
                 if (pluggedDevice != null) {
                     val bonded = mapBondState(safeBondState(pluggedDevice))
-                    _state.update { it.copy(bonded = bonded) }
+                    // 注册成功时若已带 pluggedDevice，说明 HID 链路已建立（常见于重注册/前台恢复），
+                    // 不能只等 onConnectionStateChanged，否则会误判未连接并丢弃所有输入。
+                    connectedDevice = pluggedDevice
+                    safeAddress(pluggedDevice)?.let { autoReconnectAddress = it }
+                    cancelAutoReconnect()
+                    _state.update {
+                        it.copy(
+                            bonded = bonded,
+                            connection = HidConnectionState.CONNECTED,
+                            connectedDeviceAddress = safeAddress(pluggedDevice),
+                            lastErrorCode = null
+                        )
+                    }
+                    runOnSendExecutor {
+                        resetSendPipelineOnSendThread()
+                        sender.releaseAll()
+                    }
+                    log("注册时 pluggedDevice 已连接，直接进入 CONNECTED 并发送全释放")
                 }
                 if (autoConnectAfterRegister) {
                     autoConnectAfterRegister = false
@@ -126,6 +153,7 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
                 val wasUnregister = unregisterRequested
                 unregisterRequested = false
                 autoConnectAfterRegister = false
+                cancelAutoReconnect()
                 val previousRegistration = _state.value.registration
                 val errorCode = when {
                     wasUnregister -> null
@@ -146,7 +174,7 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
                         lastErrorCode = errorCode
                     )
                 }
-                runOnSendExecutor { sender.reset() }
+                runOnSendExecutor { resetSendPipelineOnSendThread() }
                 if (!wasUnregister) {
                     log("HID 应用未处于注册状态（error=$errorCode），若 App 刚退到后台请返回前台重新注册")
                 }
@@ -167,6 +195,8 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
                 HidConnectionState.CONNECTED -> {
                     connectedDevice = device
                     safeAddress(device)?.let { autoReconnectAddress = it }
+                    cancelAutoReconnect()
+                    consecutiveSendFailures = 0
                     _state.update {
                         it.copy(
                             connection = HidConnectionState.CONNECTED,
@@ -193,7 +223,8 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
                             connectedDeviceAddress = null
                         )
                     }
-                    runOnSendExecutor { sender.reset() }
+                    runOnSendExecutor { resetSendPipelineOnSendThread() }
+                    scheduleReconnect("HID 连接断开")
                 }
 
                 HidConnectionState.CONNECTING, HidConnectionState.UNKNOWN -> {
@@ -245,6 +276,7 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
             profileRequested = false
             registerWhenProxyReady = false
             autoConnectAfterRegister = false
+            cancelAutoReconnect()
             restoreAttempts = 0
             hidDevice = null
             connectedDevice = null
@@ -257,7 +289,7 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
                     connectedDeviceAddress = null
                 )
             }
-            runOnSendExecutor { sender.reset() }
+            runOnSendExecutor { resetSendPipelineOnSendThread() }
         }
     }
 
@@ -413,6 +445,7 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
         }
         unregisterRequested = true
         autoConnectAfterRegister = false
+        cancelAutoReconnect()
         _state.update { it.copy(registration = HidRegistrationState.UNREGISTERING) }
         val accepted = try {
             proxy.unregisterApp()
@@ -431,6 +464,11 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
      * 对已 Bond 设备发起 HID 连接请求。最终是否连接以 onConnectionStateChanged 为准。
      */
     fun connect(address: String): Boolean {
+        cancelAutoReconnect()
+        return connectInternal(address)
+    }
+
+    private fun connectInternal(address: String): Boolean {
         if (!requirePermissions()) return false
         val proxy = hidDevice ?: run {
             reportError(ErrorCodes.HID_PROXY_UNAVAILABLE, "HID Profile Proxy 尚未就绪")
@@ -467,7 +505,8 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
         }
     }
 
-    fun move(dx: Int, dy: Int) = enqueueSend("move($dx,$dy)") { it.move(dx, dy) }
+    /** 相对位移进入约 60Hz 合帧窗口，窗口到期或遇到离散事件时冲刷。 */
+    fun move(dx: Int, dy: Int) = enqueueMove(dx, dy)
 
     fun scroll(wheel: Int) = enqueueSend("scroll($wheel)") { it.scroll(wheel) }
 
@@ -533,11 +572,17 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
      */
     fun onForeground() {
         refreshPermissions()
+        val registration = _state.value.registration
+        val needsRegistration = registration == HidRegistrationState.NOT_REQUESTED ||
+            registration == HidRegistrationState.FAILED
+        if (needsRegistration) autoConnectAfterRegister = true
         ensureRegistered()
+        if (!needsRegistration) scheduleReconnect("返回前台")
     }
 
     private fun handleBluetoothOff() {
         mainHandler.removeCallbacks(restoreRunnable)
+        cancelAutoReconnect()
         restoreAttempts = 0
         autoConnectAfterRegister = false
         registerWhenProxyReady = false
@@ -556,11 +601,12 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
                 lastErrorCode = ErrorCodes.BT_DISABLED
             )
         }
-        runOnSendExecutor { sender.reset() }
+        runOnSendExecutor { resetSendPipelineOnSendThread() }
         log("蓝牙已关闭：清理失效 HID Profile，重新开启后将自动恢复注册并重连上次电脑")
     }
 
     private fun handleBluetoothOn() {
+        cancelAutoReconnect()
         refreshPermissions()
         _state.update { it.copy(lastErrorCode = null) }
         log("蓝牙已重新开启：开始恢复 HID 注册与上次电脑连接")
@@ -617,8 +663,67 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
             log("$reason：上次设备 ${maskAddress(target)} 已不在系统配对列表，跳过自动重连")
             return
         }
+        if (discoverableUntilEpochMillis > System.currentTimeMillis()) {
+            log("$reason：正在配对新电脑，跳过对上次设备的自动重连")
+            return
+        }
         log("$reason：自动重连上次设备 ${maskAddress(target)}")
-        connect(target)
+        connectInternal(target)
+    }
+
+    private val reconnectRunnable = Runnable { attemptAutoReconnect() }
+
+    /** HID 意外断连或连续发送失败时，按退避策略自动恢复与上次电脑的连接。 */
+    private fun scheduleReconnect(reason: String) {
+        // 统一切到主线程调度，避免发送线程与 HID 回调线程并发读写重连状态
+        mainHandler.post { scheduleReconnectOnMain(reason) }
+    }
+
+    private fun scheduleReconnectOnMain(reason: String) {
+        if (closed.get() || reconnectScheduled) return
+        if (!isBluetoothEnabled() || !requirePermissions()) return
+        if (_state.value.registration != HidRegistrationState.REGISTERED) return
+        if (_state.value.connection == HidConnectionState.CONNECTED) {
+            reconnectAttempts = 0
+            return
+        }
+        val target = autoReconnectAddress ?: return
+        if (discoverableUntilEpochMillis > System.currentTimeMillis()) return
+        val delayMs = reconnectDelayMs(reconnectAttempts)
+        if (delayMs == null) {
+            log("$reason：自动重连已达上限，请在设备页手动点「重新连接」")
+            return
+        }
+        reconnectScheduled = true
+        mainHandler.postDelayed(reconnectRunnable, delayMs)
+        log("$reason：${delayMs}ms 后自动重连 ${maskAddress(target)}（第 ${reconnectAttempts + 1} 次）")
+    }
+
+    private fun attemptAutoReconnect() {
+        reconnectScheduled = false
+        if (closed.get() || !isBluetoothEnabled() || !requirePermissions()) return
+        if (_state.value.registration != HidRegistrationState.REGISTERED ||
+            _state.value.connection == HidConnectionState.CONNECTED
+        ) return
+        val target = autoReconnectAddress ?: return
+        val bondedAddresses = try {
+            adapter?.bondedDevices?.mapNotNull(::safeAddress).orEmpty()
+        } catch (e: SecurityException) {
+            emptyList()
+        }
+        if (!shouldAutoReconnect(target, bondedAddresses)) {
+            log("自动重连：${maskAddress(target)} 已不在系统配对列表，停止尝试")
+            return
+        }
+        reconnectAttempts++
+        log("自动重连尝试 #$reconnectAttempts: ${maskAddress(target)}")
+        if (!connectInternal(target)) scheduleReconnect("自动重连请求失败")
+    }
+
+    private fun cancelAutoReconnect() {
+        mainHandler.removeCallbacks(reconnectRunnable)
+        reconnectScheduled = false
+        reconnectAttempts = 0
     }
 
     fun onPermissionsResult(granted: Map<String, Boolean>) {
@@ -655,6 +760,7 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
     fun close() {
         if (!closed.compareAndSet(false, true)) return
         mainHandler.removeCallbacks(restoreRunnable)
+        cancelAutoReconnect()
         val device = connectedDevice
         val proxy = hidDevice
         if (device != null && proxy != null) {
@@ -697,7 +803,58 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
         } catch (e: IllegalArgumentException) {
             Log.w(TAG, "unregisterReceiver failed", e)
         }
+        cancelMoveFlush()
         sendExecutor.shutdownNow()
+    }
+
+    private fun enqueueMove(dx: Int, dy: Int) {
+        if (closed.get()) return
+        if (_state.value.connection != HidConnectionState.CONNECTED || connectedDevice == null) {
+            log("忽略发送(move)：HID 尚未连接")
+            return
+        }
+        runOnSendExecutor {
+            val decision = moveCoalescer.accumulate(dx, dy)
+            if (decision.delayMs == 0L) {
+                cancelMoveFlush()
+                if (decision.dx != 0 || decision.dy != 0) {
+                    performSend("move(${decision.dx},${decision.dy})") {
+                        it.move(decision.dx, decision.dy)
+                    }
+                }
+            } else if (moveFlushFuture?.isDone != false) {
+                moveFlushFuture = sendExecutor.schedule(
+                    moveFlushRunnable, decision.delayMs, TimeUnit.MILLISECONDS
+                )
+            }
+        }
+    }
+
+    private val moveFlushRunnable = Runnable {
+        moveFlushFuture = null
+        runOnSendExecutor { flushPendingMoveOnSendThread() }
+    }
+
+    private fun flushPendingMoveOnSendThread() {
+        cancelMoveFlush()
+        val pending = moveCoalescer.drain()
+        if (pending.dx != 0 || pending.dy != 0) {
+            performSend("moveFlush(${pending.dx},${pending.dy})") {
+                it.move(pending.dx, pending.dy)
+            }
+        }
+    }
+
+    private fun cancelMoveFlush() {
+        moveFlushFuture?.cancel(false)
+        moveFlushFuture = null
+    }
+
+    private fun resetSendPipelineOnSendThread() {
+        cancelMoveFlush()
+        moveCoalescer.clear()
+        consecutiveSendFailures = 0
+        sender.reset()
     }
 
     private fun enqueueSend(action: String, block: (MouseReportSender) -> Boolean) {
@@ -708,17 +865,45 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
             return
         }
         runOnSendExecutor {
-            val result = try {
-                block(sender)
-            } catch (e: Throwable) {
-                log("发送异常($action): ${e.message}")
-                false
-            }
-            if (!result) {
-                log("发送失败($action)")
-                _state.update { it.copy(lastErrorCode = ErrorCodes.SEND_REPORT_FAILED) }
-            }
+            // 离散事件前冲刷合帧中的位移，保证「先移动、后按键/滚轮」的顺序
+            flushPendingMoveOnSendThread()
+            performSend(action, block)
         }
+    }
+
+    private fun performSend(action: String, block: (MouseReportSender) -> Boolean) {
+        val result = try {
+            block(sender)
+        } catch (e: Throwable) {
+            log("发送异常($action): ${e.message}")
+            false
+        }
+        if (result) {
+            consecutiveSendFailures = 0
+            return
+        }
+        consecutiveSendFailures++
+        log("发送失败($action)，连续失败 $consecutiveSendFailures/$MAX_CONSECUTIVE_SEND_FAILURES")
+        if (consecutiveSendFailures < MAX_CONSECUTIVE_SEND_FAILURES) {
+            _state.update { it.copy(lastErrorCode = ErrorCodes.SEND_REPORT_FAILED) }
+            return
+        }
+        // 连续失败通常意味着主机侧已悄悄断开或链路卡死：
+        // 取消合帧、best-effort 全释放并清理本地按键，防止粘滞键，再进入退避重连。
+        consecutiveSendFailures = 0
+        cancelMoveFlush()
+        moveCoalescer.clear()
+        sender.releaseAll()
+        sender.reset()
+        connectedDevice = null
+        _state.update {
+            it.copy(
+                connection = HidConnectionState.DISCONNECTED,
+                connectedDeviceAddress = null,
+                lastErrorCode = ErrorCodes.SEND_REPORT_FAILED
+            )
+        }
+        scheduleReconnect("连续发送失败")
     }
 
     private fun runOnSendExecutor(block: () -> Unit) {
@@ -799,6 +984,12 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
         private const val MAX_LOGS = 200
         private const val MAX_RESTORE_ATTEMPTS = 3
         private const val RESTORE_RETRY_DELAY_MS = 400L
+        /** 断连/发送失败后的退避重连间隔：1s -> 3s -> 8s，避免蓝牙栈被高频 connect 打满。 */
+        private val RECONNECT_DELAYS_MS = longArrayOf(1_000L, 3_000L, 8_000L)
+        private const val MAX_CONSECUTIVE_SEND_FAILURES = 3
+
+        internal fun reconnectDelayMs(attemptIndex: Int): Long? =
+            RECONNECT_DELAYS_MS.getOrNull(attemptIndex)
 
         private const val SDP_NAME = "Pocket Mouse"
         private const val SDP_DESCRIPTION = "Pocket Mouse HID Mouse"
@@ -812,3 +1003,7 @@ internal fun shouldAutoReconnect(
     bondedAddresses: Collection<String>
 ): Boolean = targetAddress != null &&
     bondedAddresses.any { it.equals(targetAddress, ignoreCase = true) }
+
+/** 按尝试序号返回退避重连间隔；超出上限返回 null 表示停止自动重连。 */
+internal fun reconnectDelayMs(attemptIndex: Int): Long? =
+    HidDeviceManager.reconnectDelayMs(attemptIndex)
