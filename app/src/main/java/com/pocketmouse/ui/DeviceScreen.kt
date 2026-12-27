@@ -46,6 +46,7 @@ fun DeviceScreen(
     onConnect: (String) -> Unit,
     onOpenBluetoothSettings: () -> Unit,
     onClearLastDevice: () -> Unit,
+    onForgetDevice: (String) -> Unit,
     onToggleM0Verification: () -> Unit
 ) {
     val isConnected = state.connection == HidConnectionState.CONNECTED
@@ -117,10 +118,11 @@ fun DeviceScreen(
             )
         }
 
-        SectionCard("已配对设备") {
+        SectionCard("本应用配对/连接的电脑") {
             if (bondedDevices.isEmpty()) {
                 Text(
-                    text = "暂无已配对设备。完成 Windows 配对后会显示在这里。",
+                    text = "暂无本应用配对或连接过的电脑。点击「连接新电脑」并完成与 Windows 的配对后，会显示在这里；" +
+                        "手机系统里其他蓝牙设备（耳机、手环等）不会列出。",
                     style = MaterialTheme.typography.bodySmall
                 )
             } else {
@@ -137,7 +139,7 @@ fun DeviceScreen(
                             )
                             Text(
                                 text = maskDeviceAddress(device.address) +
-                                    if (lastDevice?.address == device.address) " · 上次连接" else "",
+                                    if (lastDevice?.address.equals(device.address, ignoreCase = true)) " · 上次连接" else "",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -148,6 +150,13 @@ fun DeviceScreen(
                         ) {
                             Text("重新连接", maxLines = 1)
                         }
+                        OutlinedButton(
+                            onClick = { onForgetDevice(device.address) },
+                            enabled = !isConnected || state.connectedDeviceAddress != device.address,
+                            contentPadding = CompactButtonPadding
+                        ) {
+                            Text("移除", maxLines = 1)
+                        }
                     }
                 }
             }
@@ -157,7 +166,7 @@ fun DeviceScreen(
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = CompactButtonPadding
                 ) {
-                    Text("清除上次设备记录")
+                    Text("清除上次设备记录（停用自动重连）")
                 }
             }
         }

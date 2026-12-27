@@ -11,6 +11,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.pocketmouse.hid.HidDescriptor
@@ -20,8 +22,11 @@ import com.pocketmouse.hid.MouseReportSender
 import com.pocketmouse.hid.ReportTransport
 import com.pocketmouse.input.MouseCommand
 import com.pocketmouse.input.MouseCommandSink
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.text.SimpleDateFormat
@@ -45,6 +50,7 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
     private val adapter: BluetoothAdapter? =
         (appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
     private val mainExecutor = ContextCompat.getMainExecutor(appContext)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val sendExecutor = Executors.newSingleThreadExecutor()
     private val closed = AtomicBoolean(false)
 
@@ -63,6 +69,10 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
     private val _logs = MutableStateFlow<List<String>>(emptyList())
     val logs: StateFlow<List<String>> = _logs.asStateFlow()
 
+    /** 在本应用开启可发现性窗口期间新完成系统配对的设备地址，用于筛选本应用配对过的电脑。 */
+    private val _appBondedDevices = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val appBondedDevices: SharedFlow<String> = _appBondedDevices.asSharedFlow()
+
     @Volatile
     private var hidDevice: BluetoothHidDevice? = null
 
@@ -72,6 +82,10 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
     private var profileRequested = false
     private var unregisterRequested = false
     private var registerWhenProxyReady = false
+    private var autoConnectAfterRegister = false
+    private var autoReconnectAddress: String? = null
+    private var discoverableUntilEpochMillis = 0L
+    private var restoreAttempts = 0
 
     private val sender = MouseReportSender(object : ReportTransport {
         override val isReady: Boolean
@@ -98,24 +112,31 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
             log("onAppStatusChanged: registered=$registered, pluggedDevice=${pluggedDevice?.let(::describeDevice) ?: "null"}")
             if (registered) {
                 unregisterRequested = false
+                restoreAttempts = 0
                 _state.update { it.copy(registration = HidRegistrationState.REGISTERED, lastErrorCode = null) }
                 if (pluggedDevice != null) {
                     val bonded = mapBondState(safeBondState(pluggedDevice))
                     _state.update { it.copy(bonded = bonded) }
                 }
+                if (autoConnectAfterRegister) {
+                    autoConnectAfterRegister = false
+                    autoConnectLastDevice("HID 重新注册成功")
+                }
             } else {
                 val wasUnregister = unregisterRequested
                 unregisterRequested = false
+                autoConnectAfterRegister = false
                 val previousRegistration = _state.value.registration
                 val errorCode = when {
                     wasUnregister -> null
+                    !isBluetoothEnabled() -> ErrorCodes.BT_DISABLED
                     previousRegistration == HidRegistrationState.REGISTERED -> ErrorCodes.APP_BACKGROUND_UNREGISTERED
                     else -> ErrorCodes.HID_REGISTER_FAILED
                 }
                 connectedDevice = null
                 _state.update {
                     it.copy(
-                        registration = if (wasUnregister) {
+                        registration = if (wasUnregister || !isBluetoothEnabled()) {
                             HidRegistrationState.NOT_REQUESTED
                         } else {
                             HidRegistrationState.FAILED
@@ -145,6 +166,7 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
             when (mapped) {
                 HidConnectionState.CONNECTED -> {
                     connectedDevice = device
+                    safeAddress(device)?.let { autoReconnectAddress = it }
                     _state.update {
                         it.copy(
                             connection = HidConnectionState.CONNECTED,
@@ -208,7 +230,7 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
                 log("onServiceConnected: 已获得 BluetoothHidDevice Profile Proxy")
                 if (registerWhenProxyReady) {
                     registerWhenProxyReady = false
-                    log("返回前台恢复：Profile 就绪后自动注册 HID")
+                    log("自动恢复：Profile 就绪后自动注册 HID")
                     register()
                 }
             } else {
@@ -222,6 +244,8 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
             if (profile != BluetoothProfile.HID_DEVICE) return
             profileRequested = false
             registerWhenProxyReady = false
+            autoConnectAfterRegister = false
+            restoreAttempts = 0
             hidDevice = null
             connectedDevice = null
             _proxyReady.value = false
@@ -247,6 +271,16 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
             val current = connectedDevice
             val currentAddress = current?.let(::safeAddress)
             val deviceAddress = device?.let(::safeAddress)
+            // 在本应用开启可发现性并完成 HID 注册期间新配对的设备，归入本应用配对过的电脑
+            if (mapped == PairingState.BONDED &&
+                deviceAddress != null &&
+                discoverableUntilEpochMillis > System.currentTimeMillis() &&
+                (_state.value.registration == HidRegistrationState.REGISTERED ||
+                    _state.value.registration == HidRegistrationState.REGISTERING)
+            ) {
+                log("本应用配对流程中新增已配对设备: ${device?.let(::describeDevice)}")
+                _appBondedDevices.tryEmit(deviceAddress)
+            }
             val isRelevant = currentAddress == null || deviceAddress == null || currentAddress == deviceAddress
             if (isRelevant) {
                 _state.update {
@@ -263,19 +297,16 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
             val newState = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
-            val enabled = newState == BluetoothAdapter.STATE_ON
-            _bluetoothEnabled.value = enabled
-            log("蓝牙开关状态变化: enabled=$enabled")
-            if (!enabled) {
-                connectedDevice = null
-                _state.update {
-                    it.copy(
-                        connection = HidConnectionState.DISCONNECTED,
-                        connectedDeviceAddress = null,
-                        lastErrorCode = ErrorCodes.BT_DISABLED
-                    )
+            when (newState) {
+                BluetoothAdapter.STATE_OFF -> {
+                    _bluetoothEnabled.value = false
+                    handleBluetoothOff()
                 }
-                runOnSendExecutor { sender.reset() }
+                BluetoothAdapter.STATE_ON -> {
+                    _bluetoothEnabled.value = true
+                    handleBluetoothOn()
+                }
+                else -> log("蓝牙开关状态变化: state=$newState")
             }
         }
     }
@@ -381,6 +412,7 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
             return
         }
         unregisterRequested = true
+        autoConnectAfterRegister = false
         _state.update { it.copy(registration = HidRegistrationState.UNREGISTERING) }
         val accepted = try {
             proxy.unregisterApp()
@@ -488,11 +520,105 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
     }
 
     /**
+     * 同步“上次连接设备”地址，作为蓝牙重新开启后自动重连的目标。
+     * 传 null 表示用户已清除上次设备记录，不再自动重连。
+     */
+    fun setAutoReconnectAddress(address: String?) {
+        autoReconnectAddress = address
+        log("自动重连目标: ${address?.let(::maskAddress) ?: "无"}")
+    }
+
+    /**
      * App 返回前台时调用：刷新权限状态，并恢复可能因系统可发现性确认页而注销的 HID 注册。
      */
     fun onForeground() {
         refreshPermissions()
         ensureRegistered()
+    }
+
+    private fun handleBluetoothOff() {
+        mainHandler.removeCallbacks(restoreRunnable)
+        restoreAttempts = 0
+        autoConnectAfterRegister = false
+        registerWhenProxyReady = false
+        profileRequested = false
+        connectedDevice = null
+        // 蓝牙关闭后系统层 Profile Proxy 已失效，必须丢弃引用，否则 STATE_ON 时
+        // ensureRegistered() 会误判已注册并跳过重新获取 Profile 与注册。
+        hidDevice = null
+        _proxyReady.value = false
+        _state.update {
+            it.copy(
+                registration = HidRegistrationState.NOT_REQUESTED,
+                connection = HidConnectionState.DISCONNECTED,
+                connectedDeviceAddress = null,
+                bonded = PairingState.UNKNOWN,
+                lastErrorCode = ErrorCodes.BT_DISABLED
+            )
+        }
+        runOnSendExecutor { sender.reset() }
+        log("蓝牙已关闭：清理失效 HID Profile，重新开启后将自动恢复注册并重连上次电脑")
+    }
+
+    private fun handleBluetoothOn() {
+        refreshPermissions()
+        _state.update { it.copy(lastErrorCode = null) }
+        log("蓝牙已重新开启：开始恢复 HID 注册与上次电脑连接")
+        attemptRestoreAfterBluetoothOn()
+    }
+
+    private val restoreRunnable = Runnable { attemptRestoreAfterBluetoothOn() }
+
+    private fun attemptRestoreAfterBluetoothOn() {
+        if (closed.get() || !isBluetoothEnabled() || !requirePermissions()) return
+        if (hidDevice != null) {
+            registerWhenProxyReady = false
+            if (_state.value.registration == HidRegistrationState.REGISTERED) {
+                autoConnectAfterRegister = false
+                autoConnectLastDevice("蓝牙重新开启")
+            } else {
+                autoConnectAfterRegister = true
+                register()
+            }
+            return
+        }
+        if (profileRequested) return
+        if (restoreAttempts >= MAX_RESTORE_ATTEMPTS) {
+            log("蓝牙恢复：多次请求 HID Profile 未成功，请返回前台或点击连接新电脑重试")
+            _state.update { it.copy(lastErrorCode = ErrorCodes.HID_PROXY_UNAVAILABLE) }
+            return
+        }
+        restoreAttempts++
+        registerWhenProxyReady = true
+        autoConnectAfterRegister = true
+        if (!acquireProfile() && isBluetoothEnabled() &&
+            BluetoothPermissionGate.hasAllPermissions(appContext)
+        ) {
+            mainHandler.postDelayed(restoreRunnable, RESTORE_RETRY_DELAY_MS)
+        }
+    }
+
+    private fun autoConnectLastDevice(reason: String) {
+        if (_state.value.connection == HidConnectionState.CONNECTED) {
+            log("$reason：HID 已处于连接状态，跳过自动重连")
+            return
+        }
+        val target = autoReconnectAddress
+        if (target == null) {
+            log("$reason：无上次连接设备，跳过自动重连")
+            return
+        }
+        val bondedAddresses = try {
+            adapter?.bondedDevices?.mapNotNull(::safeAddress).orEmpty()
+        } catch (e: SecurityException) {
+            emptyList()
+        }
+        if (!shouldAutoReconnect(target, bondedAddresses)) {
+            log("$reason：上次设备 ${maskAddress(target)} 已不在系统配对列表，跳过自动重连")
+            return
+        }
+        log("$reason：自动重连上次设备 ${maskAddress(target)}")
+        connect(target)
     }
 
     fun onPermissionsResult(granted: Map<String, Boolean>) {
@@ -515,6 +641,7 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
 
     fun onDiscoverabilityResult(durationSeconds: Int?) {
         if (durationSeconds != null && durationSeconds > 0) {
+            discoverableUntilEpochMillis = System.currentTimeMillis() + durationSeconds * 1000L
             log("系统已确认可发现 ${durationSeconds}s；请在 Windows 蓝牙设置中添加本机并完成配对")
         } else {
             log("可发现性未开启（用户取消或系统拒绝）")
@@ -527,6 +654,7 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
      */
     fun close() {
         if (!closed.compareAndSet(false, true)) return
+        mainHandler.removeCallbacks(restoreRunnable)
         val device = connectedDevice
         val proxy = hidDevice
         if (device != null && proxy != null) {
@@ -669,9 +797,18 @@ class HidDeviceManager(context: Context) : MouseCommandSink {
     companion object {
         private const val TAG = "PocketMouseHid"
         private const val MAX_LOGS = 200
+        private const val MAX_RESTORE_ATTEMPTS = 3
+        private const val RESTORE_RETRY_DELAY_MS = 400L
 
         private const val SDP_NAME = "Pocket Mouse"
         private const val SDP_DESCRIPTION = "Pocket Mouse HID Mouse"
         private const val SDP_PROVIDER = "Pocket Mouse"
     }
 }
+
+/** 蓝牙恢复后仅当上次设备仍存在于系统配对列表中才自动发起 HID 连接。 */
+internal fun shouldAutoReconnect(
+    targetAddress: String?,
+    bondedAddresses: Collection<String>
+): Boolean = targetAddress != null &&
+    bondedAddresses.any { it.equals(targetAddress, ignoreCase = true) }

@@ -5,7 +5,10 @@ import com.pocketmouse.bluetooth.HidConnectionState
 import com.pocketmouse.bluetooth.HidRegistrationState
 import com.pocketmouse.bluetooth.HidRuntimeState
 import com.pocketmouse.bluetooth.PairingState
+import com.pocketmouse.bluetooth.shouldAutoReconnect
+import com.pocketmouse.data.LastDevice
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -90,5 +93,32 @@ class UiStateTextTest {
                 deviceName = null
             )
         )
+    }
+
+    @Test
+    fun appPairedDevices_onlyKeepsSystemBondedDevicesKnownToThisApp() {
+        val systemBonded = listOf(
+            BondedDevice("LAPTOP-K8CS7JON", "AA:BB:CC:DD:EE:79"),
+            BondedDevice("Headphones", "11:22:33:44:55:66"),
+            BondedDevice(null, "AA:BB:CC:DD:EE:80")
+        )
+        val known = listOf(
+            LastDevice("AA:BB:CC:DD:EE:79", "LAPTOP-K8CS7JON", 123L),
+            LastDevice("aa:bb:cc:dd:ee:80", "Saved-Laptop", null)
+        )
+        val named = namedBondedDevices(systemBonded, known)
+        val filtered = appPairedDevices(named, known)
+        assertEquals(2, filtered.size)
+        assertEquals("LAPTOP-K8CS7JON", filtered[0].name)
+        assertEquals("Saved-Laptop", filtered[1].name)
+        assertTrue(appPairedDevices(named, emptyList()).isEmpty())
+    }
+
+    @Test
+    fun shouldAutoReconnect_requiresBothTargetAndCurrentBond() {
+        assertTrue(shouldAutoReconnect("AA:BB:CC:DD:EE:79", listOf("aa:bb:cc:dd:ee:79")))
+        assertFalse(shouldAutoReconnect(null, listOf("AA:BB:CC:DD:EE:79")))
+        assertFalse(shouldAutoReconnect("AA:BB:CC:DD:EE:79", listOf("11:22:33:44:55:66")))
+        assertFalse(shouldAutoReconnect("AA:BB:CC:DD:EE:79", emptyList()))
     }
 }

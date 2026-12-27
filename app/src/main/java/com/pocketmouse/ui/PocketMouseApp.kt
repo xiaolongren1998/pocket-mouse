@@ -42,6 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 enum class AppTab(val label: String) {
     MOUSE("鼠标"),
@@ -69,6 +70,7 @@ fun PocketMouseApp(
     val permissionsGranted by manager.permissionsGranted.collectAsState()
     val settings by settingsRepository.settings.collectAsState(MouseSettings())
     val lastDevice by deviceRepository.lastDevice.collectAsState(null)
+    val knownDevices by deviceRepository.knownDevices.collectAsState(emptyList())
     val onboardingCompleted by appStateRepository.onboardingCompleted.collectAsState(false)
 
     val controller = remember(manager) { PocketMouseInputController(manager, settings) }
@@ -112,6 +114,39 @@ fun PocketMouseApp(
         }
     }
 
+    // 同步自动重连目标：清除上次设备记录后不再自动重连
+    LaunchedEffect(lastDevice) {
+        manager.setAutoReconnectAddress(lastDevice?.address)
+    }
+
+    // 兼容旧版本：已有上次连接记录但尚未建立本应用设备列表时自动迁移
+    LaunchedEffect(knownDevices, lastDevice) {
+        val last = lastDevice
+        if (last != null && knownDevices.none { it.address.equals(last.address, ignoreCase = true) }) {
+            deviceRepository.save(last)
+        }
+    }
+
+    // 记录本应用可发现性流程中完成系统配对的新设备
+    LaunchedEffect(manager) {
+        manager.appBondedDevices.collect { address ->
+            val name = withContext(Dispatchers.Default) {
+                manager.bondedDevices().firstOrNull { it.address.equals(address, ignoreCase = true) }?.name
+            }
+            deviceRepository.rememberPaired(
+                LastDevice(
+                    address = address,
+                    displayName = name,
+                    lastConnectedAtEpochMillis = null
+                )
+            )
+        }
+    }
+
+    val namedBondedDevices = namedBondedDevices(bondedDevices, knownDevices)
+    // 设备页只展示系统当前仍配对、且在本应用配对或成功 HID 连接过的电脑
+    val appDevices = appPairedDevices(namedBondedDevices, knownDevices)
+
     // 仅保存上次连接的设备标识与本地展示信息，不保存配对密钥（docs/05）
     LaunchedEffect(state.connection, state.connectedDeviceAddress) {
         val address = state.connectedDeviceAddress
@@ -120,7 +155,7 @@ fun PocketMouseApp(
             deviceRepository.save(
                 LastDevice(
                     address = address,
-                    displayName = bondedDevices.firstOrNull { it.address == address }?.name
+                    displayName = namedBondedDevices.firstOrNull { it.address == address }?.name
                         ?: existing?.displayName,
                     lastConnectedAtEpochMillis = System.currentTimeMillis(),
                     userAlias = existing?.userAlias
@@ -207,7 +242,7 @@ fun PocketMouseApp(
                     controller = controller,
                     isConnected = isConnected,
                     settings = settings,
-                    connectedDeviceName = connectedDeviceName(state, bondedDevices),
+                    connectedDeviceName = connectedDeviceName(state, namedBondedDevices),
                     onOpenSettings = { currentTab = AppTab.SETTINGS }
                 )
 
@@ -225,7 +260,7 @@ fun PocketMouseApp(
                             proxyReady = proxyReady,
                             bluetoothEnabled = bluetoothEnabled,
                             permissionsGranted = permissionsGranted,
-                            bondedDevices = bondedDevices,
+                            bondedDevices = appDevices,
                             lastDevice = lastDevice,
                             checker = checker,
                             snapshotProvider = snapshotProvider,
@@ -235,6 +270,9 @@ fun PocketMouseApp(
                             onOpenBluetoothSettings = onOpenBluetoothSettings,
                             onClearLastDevice = {
                                 scope.launch { deviceRepository.clear() }
+                            },
+                            onForgetDevice = { address ->
+                                scope.launch { deviceRepository.forget(address) }
                             },
                             onToggleM0Verification = { showM0Verification = !showM0Verification }
                         )
@@ -253,6 +291,26 @@ fun PocketMouseApp(
             }
         }
     }
+}
+
+internal fun namedBondedDevices(
+    systemBonded: List<BondedDevice>,
+    knownDevices: List<LastDevice>
+): List<BondedDevice> {
+    val knownByAddress = knownDevices.associateBy { it.address.uppercase(Locale.US) }
+    return systemBonded.map { device ->
+        device.copy(
+            name = device.name ?: knownByAddress[device.address.uppercase(Locale.US)]?.displayName
+        )
+    }
+}
+
+internal fun appPairedDevices(
+    namedBondedDevices: List<BondedDevice>,
+    knownDevices: List<LastDevice>
+): List<BondedDevice> {
+    val knownAddresses = knownDevices.map { it.address.uppercase(Locale.US) }.toSet()
+    return namedBondedDevices.filter { it.address.uppercase(Locale.US) in knownAddresses }
 }
 
 internal fun connectedDeviceName(
